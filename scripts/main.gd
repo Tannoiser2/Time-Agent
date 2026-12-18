@@ -1381,10 +1381,12 @@ func _schermo_nuova(w: float, h: float) -> void:
 	_lab(p, mx, 76, pw - 2 * mx, "Scenario", 20, ORO, font_m)
 	if not Tema.VARIANTI.is_empty():
 		# temi con varianti (per esempio l'anno del presente): pulsanti a destra del titolo
-		var vw := (pw - 2 * mx) * (0.5 if stretta else 0.36) / Tema.VARIANTI.size()
-		for vi in Tema.VARIANTI.size():
+		var nv := Tema.VARIANTI.size()
+		var vw := minf((pw - 2 * mx - 110) / nv - 6, 230.0)
+		for vi in nv:
 			var vv := vi
-			_btn(p, pw - mx - (Tema.VARIANTI.size() - vi) * (vw + 6) + 6, 70, vw, 34, str(Tema.VARIANTI[vi]["nome"]), func():
+			var vt := str(Tema.VARIANTI[vi].get("breve", Tema.VARIANTI[vi]["nome"])) if stretta else str(Tema.VARIANTI[vi]["nome"])
+			_btn(p, pw - mx - (nv - vi) * (vw + 6) + 6, 70, vw, 34, vt, func():
 				variante = vv
 				sporco = true, BTN_AZIONE if variante == vi else PANNELLO2, 15 if not stretta else 12)
 	var y := 110.0

@@ -312,8 +312,8 @@ func _scritte_tabellone() -> void:
 			_scritta("ZONA %d" % z, Vector3(x, 0.02, -8.6), 44, Color("#8fa6ff"))
 		else:
 			# temi: il luogo della zona, con il numero sopra
-			_scritta("ZONA %d" % z, Vector3(x, 0.02, -9.0), 30, Color("#8fa6ff"))
-			_scritta(str(Tema.LUOGHI[z - 1]), Vector3(x, 0.02, -8.45), 30, Color("#c9d6ff"), 2.9)
+			_scritta("ZONA %d" % z, Vector3(x, 0.02, -8.75), 26, Color("#8fa6ff"))
+			_scritta(str(Tema.LUOGHI[z - 1]), Vector3(x, 0.02, -9.3), 30, Color("#c9d6ff"), 470.0)
 	var va := Tema.variante(R.S) if R != null else {}
 	_scritta("IL PASSATO", Vector3(0, 0.02, -10.4), 70, Color("#b08cff"))
 	_scritta("IL PRESENTE" + (" · %s" % va["presente"] if va.has("presente") else ""), Vector3(0, 0.02, 8.9), 52, Color("#5ff3ff"))
