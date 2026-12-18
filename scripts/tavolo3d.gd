@@ -308,14 +308,23 @@ func _scritte_tabellone() -> void:
 		var x := -(float(z) * 2.0 - 0.5 - 8.0) * 1.5 + (0.75 if z == 4 else 0.0)
 		if z == 4:
 			x = 0.0
-		_scritta("ZONA %d" % z, Vector3(x, 0.02, -8.6), 44, Color("#8fa6ff"))
+		if Tema.LUOGHI.is_empty():
+			_scritta("ZONA %d" % z, Vector3(x, 0.02, -8.6), 44, Color("#8fa6ff"))
+		else:
+			# temi: il luogo della zona, con il numero sopra
+			_scritta("ZONA %d" % z, Vector3(x, 0.02, -9.0), 30, Color("#8fa6ff"))
+			_scritta(str(Tema.LUOGHI[z - 1]), Vector3(x, 0.02, -8.45), 30, Color("#c9d6ff"), 2.9)
+	var va := Tema.variante(R.S) if R != null else {}
 	_scritta("IL PASSATO", Vector3(0, 0.02, -10.4), 70, Color("#b08cff"))
-	_scritta("IL PRESENTE", Vector3(0, 0.02, 8.9), 52, Color("#5ff3ff"))
-	# costi di viaggio per colonna
+	_scritta("IL PRESENTE" + (" · %s" % va["presente"] if va.has("presente") else ""), Vector3(0, 0.02, 8.9), 52, Color("#5ff3ff"))
+	# costi di viaggio per colonna (e, nei temi, l'anno della fila)
 	for k in 15:
 		var z := float(k) * 0.8660254 - 6.06
 		_scritta(str(D.COSTO_COLONNA[k]), Vector3(-12.2, 0.02, z), 30, Color("#ffd36b"))
 		_scritta(str(D.COSTO_COLONNA[k]), Vector3(12.2, 0.02, z), 30, Color("#ffd36b"))
+		if va.has("anni"):
+			_scritta(str(va["anni"][k]), Vector3(-13.7, 0.02, z), 30, Color("#c9b3ff"))
+			_scritta(str(va["anni"][k]), Vector3(13.7, 0.02, z), 30, Color("#c9b3ff"))
 
 func _invenzione(t: int) -> void:
 	var n := Node3D.new()

@@ -133,5 +133,15 @@ const ALTALENA := [["bur_exp", "plague", "kyril_def", "servants"], ["ethercom", 
 static func valori(razza: int, tipo: int) -> Array:
 	return AGENTE[razza] if tipo == 0 else SQUADRA[razza]
 
+## etichetta di una pedina: il nome del tema (Marty...) oppure «Agente»/«Squadra»
+static func etichetta(u: Dictionary) -> String:
+	var n := Tema.nome_pedina(u)
+	return n if n != "" else ("Agente" if int(u["t"]) == 0 else "Squadra")
+
+## pedina nel diario: il nome del tema oppure «un agente»/«una squadra»
+static func chi(u: Dictionary) -> String:
+	var n := Tema.nome_pedina(u)
+	return n if n != "" else ("un agente" if int(u["t"]) == 0 else "una squadra")
+
 static func nome_unita(tipo: int) -> String:
 	return "agente" if tipo == 0 else "squadra"

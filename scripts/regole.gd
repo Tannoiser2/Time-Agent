@@ -78,6 +78,12 @@ func _mescola(l: Array) -> void:
 func _nuova_unita(r: int, tipo: int) -> Dictionary:
 	var u := {"id": int(S["prossimo_id"]), "r": r, "t": tipo, "pos": PRESENTE, "mossa": false, "nuova": false, "scop": false, "mant": false}
 	S["prossimo_id"] = int(S["prossimo_id"]) + 1
+	# numero d'ordine della pedina fra quelle dello stesso tipo della razza (per i nomi dei temi)
+	var chiave := "%d_%d" % [r, tipo]
+	if not S.has("nati"):
+		S["nati"] = {}
+	u["n"] = int(S["nati"].get(chiave, 0))
+	S["nati"][chiave] = int(u["n"]) + 1
 	S["unita"].append(u)
 	return u
 
@@ -469,7 +475,7 @@ func invia(id: int, h: int) -> bool:
 	u["pos"] = h
 	u["mossa"] = true
 	u["nuova"] = true
-	diario("%s manda %s nel passato (zona %s, %d crediti)." % [D.NOME_RAZZA[r], ("un agente" if int(u["t"]) == 0 else "una squadra"), T.ESAGONI[h]["sub"], c])
+	diario("%s manda %s nel passato (zona %s, %d crediti)." % [D.NOME_RAZZA[r], Dati.chi(u), T.ESAGONI[h]["sub"], c])
 	eventi_ui.append({"e": "viaggio", "r": r, "id": id, "h": h})
 	_entra(h)
 	return true
@@ -575,7 +581,7 @@ func muovi(id: int, dest: int) -> bool:
 	u["pos"] = dest
 	u["mossa"] = true
 	var t: int = d[dest][0]
-	diario("%s sposta %s lungo %s." % [D.NOME_RAZZA[r], ("un agente" if int(u["t"]) == 0 else "una squadra"), D.TEC_NOME[t]])
+	diario("%s sposta %s lungo %s." % [D.NOME_RAZZA[r], Dati.chi(u), D.TEC_NOME[t]])
 	eventi_ui.append({"e": "muovi", "r": r, "id": id, "da": da, "a": dest, "via": d[dest][1], "tec": t})
 	if dest < INV:
 		_entra(dest)
@@ -729,8 +735,8 @@ func attacca(att: int, dif: int) -> Dictionary:
 	else:
 		es["esito"] = "nulla"
 	var testo: String = {"distrutto": "distrutto", "entrambi": "pareggio: eliminati entrambi", "nulla": "nessun effetto"}[es["esito"]]
-	diario("Attacco in %s: %s %s (%d) contro %s %s (%d): %s." % [nome_nodo(n), D.NOME_RAZZA[int(a["r"])], Dati.nome_unita(int(a["t"])), ta,
-		D.NOME_RAZZA[int(d["r"])], Dati.nome_unita(int(d["t"])), td, testo])
+	diario("Attacco in %s: %s %s (%d) contro %s %s (%d): %s." % [nome_nodo(n), D.NOME_RAZZA[int(a["r"])], Dati.etichetta(a).to_lower() if Tema.NOMI.is_empty() else Dati.etichetta(a), ta,
+		D.NOME_RAZZA[int(d["r"])], Dati.etichetta(d).to_lower() if Tema.NOMI.is_empty() else Dati.etichetta(d), td, testo])
 	eventi_ui.append({"e": "attacco", "esito": es})
 	return es
 

@@ -42,6 +42,7 @@ var ia: IA
 var azioni: Array = []
 var seme := 0
 var gioc_cfg: Array = []
+var variante := 0              # variante del tema scelta nella nuova partita
 var vista := -1                # razza di cui si mostrano le conoscenze
 var sel_unita := -1
 var sel_nodo := -999
@@ -631,6 +632,8 @@ func _nuova_partita() -> void:
 		gioc_cfg.append({"nome": str(p["nome"]).strip_edges().left(14), "tipo": p["tipo"], "slot": i})
 	R = Regole.new()
 	R.nuova(scenario, gioc_cfg, seme)
+	if not Tema.VARIANTI.is_empty():
+		R.S["var"] = variante
 	azioni = []
 	_inizia_schermo_partita()
 	_salva()
@@ -749,7 +752,7 @@ func descrivi(a: Dictionary) -> String:
 		"fine_qg": return "chiuderebbe il quartier generale."
 		"invia":
 			var u := R.unita(int(a["u"]))
-			return "manderebbe %s in zona %s (%d crediti)." % ["un agente" if int(u["t"]) == 0 else "una squadra", T.ESAGONI[int(a["h"])]["sub"], R.costo_viaggio(int(a["h"]), int(u["t"]))]
+			return "manderebbe %s in zona %s (%d crediti)." % [Dati.chi(u), T.ESAGONI[int(a["h"])]["sub"], R.costo_viaggio(int(a["h"]), int(u["t"]))]
 		"muovi": return "sposterebbe un operativo verso %s." % R.nome_nodo(int(a["n"]))
 		"fine_mov": return "terminerebbe il movimento."
 		"opp": return "si opporrebbe." if bool(a["si"]) else "non si opporrebbe."
@@ -1066,6 +1069,10 @@ func _pan(padre: Control, x: float, y: float, w: float, h: float, sf: Color, bor
 	return p
 
 ## dimensione del carattere che fa stare il testo nella larghezza data (titoli più lunghi nei temi)
+## pedina nel testo: «agente»/«squadra», oppure il nome del tema
+func _min_op(u: Dictionary) -> String:
+	return Dati.etichetta(u) if not Tema.NOMI.is_empty() else Dati.etichetta(u).to_lower()
+
 func _dim_adatta(testo: String, f: Font, dim: int, w: float) -> int:
 	while dim > 10 and f.get_string_size(testo, HORIZONTAL_ALIGNMENT_LEFT, -1, dim).x > w:
 		dim -= 1
@@ -1372,6 +1379,14 @@ func _schermo_nuova(w: float, h: float) -> void:
 	var mx := 14.0 if stretta else 30.0
 	var col_sc := 2 if stretta else 4
 	_lab(p, mx, 76, pw - 2 * mx, "Scenario", 20, ORO, font_m)
+	if not Tema.VARIANTI.is_empty():
+		# temi con varianti (per esempio l'anno del presente): pulsanti a destra del titolo
+		var vw := (pw - 2 * mx) * (0.5 if stretta else 0.36) / Tema.VARIANTI.size()
+		for vi in Tema.VARIANTI.size():
+			var vv := vi
+			_btn(p, pw - mx - (Tema.VARIANTI.size() - vi) * (vw + 6) + 6, 70, vw, 34, str(Tema.VARIANTI[vi]["nome"]), func():
+				variante = vv
+				sporco = true, BTN_AZIONE if variante == vi else PANNELLO2, 15 if not stretta else 12)
 	var y := 110.0
 	var cx := mx
 	var bw := (pw - 2 * mx - (col_sc - 1) * 12) / col_sc
@@ -1926,7 +1941,7 @@ func _pannello_qg(p: Control, yy: float, cw: float, r: int) -> float:
 			var u: Dictionary = nel[i]
 			var id := int(u["id"])
 			var mant := bool(u["mant"])
-			_lab(p, 14, yy + 8, cw - 150, ("Agente" if int(u["t"]) == 0 else "Squadra") + " in " + _breve_nodo(int(u["pos"])) + ("" if mant else " (torna)"), 16, TESTO if mant else GRIGIO)
+			_lab(p, 14, yy + 8, cw - 150, Dati.etichetta(u) + " in " + _breve_nodo(int(u["pos"])) + ("" if mant else " (torna)"), 16, TESTO if mant else GRIGIO)
 			_btn(p, cw - 126, yy, 140, 36, ("Richiama " + ("agente" if int(u["t"]) == 0 else "squadra")) if mant else "Mantieni", func(): _manda({"a": "mantieni", "u": id, "si": not mant}), BTN_AZIONE if mant else Color("#5a2340"), 15, mant or R.tm_libere(r) > 0)
 			yy += 40
 		if nel.size() > max_righe:
@@ -1961,7 +1976,7 @@ func _pannello_movimento(p: Control, yy: float, cw: float, r: int) -> float:
 				break
 			var id := int(u["id"])
 			var dove := "presente" if int(u["pos"]) == Regole.PRESENTE else _breve_nodo(int(u["pos"]))
-			_btn(p, 14 + (k % 2) * (bw + 8), yy + (k / 2) * 44, bw, 38, "%s: %s" % ["Agente" if int(u["t"]) == 0 else "Squadra", dove], func():
+			_btn(p, 14 + (k % 2) * (bw + 8), yy + (k / 2) * 44, bw, 38, "%s: %s" % [Dati.etichetta(u), dove], func():
 				sel_unita = id
 				tavolo.scelta_id = id
 				if int(R.unita(id)["pos"]) != Regole.PRESENTE:
@@ -1973,7 +1988,7 @@ func _pannello_movimento(p: Control, yy: float, cw: float, r: int) -> float:
 	else:
 		var u := R.unita(sel_unita)
 		var v: Array = D.valori(r, int(u["t"]))
-		_rtl(p, 14, yy, cw, 70, "[b]%s %s[/b]   ricerca %d, nascondersi %d, attacco %d, difesa %d" % [("Agente" if int(u["t"]) == 0 else "Squadra"), D.NOME_RAZZA[r], v[0], v[1], v[2], v[3]], 16)
+		_rtl(p, 14, yy, cw, 70, "[b]%s %s[/b]   ricerca %d, nascondersi %d, attacco %d, difesa %d" % [Dati.etichetta(u), D.NOME_RAZZA[r], v[0], v[1], v[2], v[3]], 16)
 		yy += 54
 		if int(u["pos"]) == Regole.PRESENTE:
 			_rtl(p, 14, yy, cw, 80, "Tocca la tessera di destinazione: il costo è scritto ai lati del cono (colonna)%s. Se la tessera è coperta si gira e l'operativo si ferma lì." % (", +5 per la squadra" if int(u["t"]) == 1 else ""), 16, GRIGIO)
@@ -2042,7 +2057,7 @@ func _pannello_scontri(p: Control, yy: float, cw: float, r: int) -> float:
 				continue
 			var pr := ia._prob(D.valori(r, int(a["t"]))[2], D.valori(int(dfn["r"]), int(dfn["t"]))[3])
 			var opp := " (si oppone)" if R.si_oppone(n, int(dfn["r"])) else ""
-			_btn(p, 14, yy, cw, 40, "%s contro %s %s%s: %d%%" % [("agente" if int(a["t"]) == 0 else "squadra"), ("agente" if int(dfn["t"]) == 0 else "squadra"), D.NOME_RAZZA[int(dfn["r"])], opp, int(pr[0] * 100)],
+			_btn(p, 14, yy, cw, 40, "%s contro %s %s%s: %d%%" % [_min_op(a), _min_op(dfn), D.NOME_RAZZA[int(dfn["r"])], opp, int(pr[0] * 100)],
 				func(): _manda({"a": "attacca", "att": aid, "dif": did}), Color("#6a1f35"), 15)
 			yy += 46
 			k += 1
@@ -2324,7 +2339,7 @@ func _info_nodo(p: Control, x: float, y: float, w: float, h: float) -> void:
 		testo += "\nViaggio: %d crediti (agente), %d (squadra)." % [R.costo_viaggio(n, 0), R.costo_viaggio(n, 1)]
 	var ops := []
 	for u in R.unita_in(n):
-		ops.append("%s %s%s" % [D.NOME_RAZZA[int(u["r"])], "agente" if int(u["t"]) == 0 else "squadra", " (scoperto)" if bool(u["scop"]) else ""])
+		ops.append("%s %s%s" % [D.NOME_RAZZA[int(u["r"])], _min_op(u), " (scoperto)" if bool(u["scop"]) else ""])
 	if not ops.is_empty():
 		testo += "\nOperativi: " + ", ".join(ops) + "."
 	_rtl(box, 10, 6, w - 20, box.size.y - 10, testo, 14)
@@ -2683,6 +2698,7 @@ func _prova(tipo: String) -> void:
 			scenario = "6"
 			_adatta_posti()
 			par["seme"] = "77"
+			variante = int(par.get("var", "0"))
 			_nuova_partita()
 			if tipo == "avanzata":
 				# il computer gioca alcuni turni per tutti

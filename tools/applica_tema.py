@@ -154,6 +154,11 @@ for nome in sorted(os.listdir(os.path.join(RADICE, "scripts"))):
 scrivi("scripts/tema.gd", leggi("scripts/tema.gd")
        .replace("const FOTO := false", "const FOTO := %s" % ("true" if T.get("foto") else "false"))
        .replace("const FOTO_PIENA := 40.0", "const FOTO_PIENA := %.1f" % float(T.get("foto_piena", 40))))
+tg = leggi("scripts/tema.gd")
+for chiave, const in (("varianti", "VARIANTI"), ("luoghi", "LUOGHI"), ("nomi_pedine", "NOMI")):
+    if T.get(chiave):
+        tg = tg.replace("const %s := []" % const, "const %s := %s" % (const, json.dumps(T[chiave], ensure_ascii=False)))
+scrivi("scripts/tema.gd", tg)
 pg = leggi("project.godot")
 scrivi("project.godot", re.sub(r'config/name="[^"]*"', 'config/name=%s' % gd(T["titolo"]), pg))
 sh = leggi("web/shell.html")
