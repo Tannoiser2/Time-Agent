@@ -527,7 +527,8 @@ void fragment() {
 	return g
 
 ## stato dell'evento: in vigore (come è andata la storia) o invertito (non è mai accaduto).
-## In vigore: colori pieni, bordo dorato, ruota. Invertito: grigio, bordo e filo rossi, fermo di fronte.
+## In vigore: la tessera è a colori vivi e il gettone gira in un verso; invertito: la tessera è spenta
+## e grigia e il gettone gira al contrario.
 func _aggiorna_gettoni() -> void:
 	for h in gettoni.keys():
 		var g: Node3D = gettoni[h]
@@ -538,24 +539,21 @@ func _aggiorna_gettoni() -> void:
 		if int(g.get_meta("stato")) == int(inv):
 			continue
 		g.set_meta("stato", int(inv))
-		(g.get_meta("mat") as ShaderMaterial).set_shader_parameter("grigio", 0.85 if inv else 0.0)
-		var fmat := mat(Color("#ff2d2d") if inv else Color("#d9b45a"), 1.6 if inv else 0.5, 0.4, 0.4).duplicate()
+		var fmat := mat(Color("#d9b45a"), 0.5, 0.4, 0.4).duplicate()
 		fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		g.get_node("perno/fianco").material_override = fmat
-		g.get_node("filo").material_override = mat(Color("#ff2d2d") if inv else Color("#d9b45a"), 1.6 if inv else 0.6, 0.2, 0.4)
+		g.get_node("filo").material_override = mat(Color("#8a8f99") if inv else Color("#d9b45a"), 0.2 if inv else 0.6, 0.2, 0.4)
 		var l: Label3D = g.get_node("nome")
-		l.text = str(g.get_meta("nome")) + ("\nINVERTITO" if inv else "")
-		l.modulate = Color("#ff7a7a") if inv else Color("#ffe9b0")
-		if inv:
-			g.get_node("perno").rotation.y = 0.0
+		l.text = str(g.get_meta("nome")) + ("\nnon è mai accaduto" if inv else "")
+		l.modulate = Color("#b8bcc8") if inv else Color("#ffe9b0")
 
 func _process(delta: float) -> void:
 	for h in gettoni:
 		var g: Node3D = gettoni[h]
 		if is_instance_valid(g):
 			var p: Node3D = g.get_node("perno")
-			if int(g.get_meta("stato", 0)) != 1:
-				p.rotation.y += delta * 0.6
+			# un evento invertito gira al contrario
+			p.rotation.y += delta * (-0.6 if int(g.get_meta("stato", 0)) == 1 else 0.6)
 			p.position.y = QUOTA_GETTONE + sin(Time.get_ticks_msec() / 900.0 + float(g.get_meta("fase"))) * 0.04
 
 	for n in sfere_inv + piloni:
@@ -816,6 +814,13 @@ func _disegna_tessera(h: int, noto: bool, luce: Array = []) -> void:
 			_scritta_figlia(n, testo, Vector3(0, ALTEZZA / 2 + 0.01, 0.28), 30, Color("#ffd36b"))
 		return
 	corpo.material_override = mat(Color("#121736"), 0.05, 0.65, 0.25)
+	# tessera di un evento: colori vivi se l'evento è in vigore, tutta spenta e grigia se è invertito
+	var c_ev := R.cosa(h)
+	if c_ev.begins_with("ev:"):
+		if _contorni.is_empty():
+			_contorni = JSON.parse_string(FileAccess.get_file_as_string("res://assets/img/eventi3d/contorni.json"))
+		var vivo := Color(str(_contorni[c_ev.substr(3)]["col"]))
+		corpo.material_override = mat(Color("#5a5c63"), 0.0, 0.3, 0.85) if bool(st["inv"]) else mat(vivo.darkened(0.35), 0.75, 0.2, 0.35)
 	var g := Node3D.new()
 	g.rotation.y = -deg_to_rad(int(st["rot"]) * 60.0)
 	n.add_child(g)
@@ -862,7 +867,7 @@ func _disegna_tessera(h: int, noto: bool, luce: Array = []) -> void:
 			testo2 = D.TEC_BREVE[inv_tec] + " II"
 			_scritta_figlia(n, testo2, Vector3(0, 0.42, 0.58), 34, Color.WHITE)
 		_scritta_figlia(n, str(costo), Vector3(0, 0.42, -0.52), 34, Color("#ffd36b"))
-	if bool(st["inv"]):
+	if bool(st["inv"]) and not c2.begins_with("ev:"):
 		var an := MeshInstance3D.new()
 		var tm := TorusMesh.new()
 		tm.inner_radius = 0.36
