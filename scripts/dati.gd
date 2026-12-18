@@ -141,7 +141,13 @@ static func etichetta(u: Dictionary) -> String:
 ## pedina nel diario: il nome del tema oppure «un agente»/«una squadra»
 static func chi(u: Dictionary) -> String:
 	var n := Tema.nome_pedina(u)
-	return n if n != "" else ("un agente" if int(u["t"]) == 0 else "una squadra")
+	if n == "":
+		return "un agente" if int(u["t"]) == 0 else "una squadra"
+	# a metà frase l'articolo va minuscolo: «manda la banda di Biff»
+	for a in ["Il ", "Lo ", "La ", "I ", "Gli ", "Le ", "L'"]:
+		if n.begins_with(a):
+			return n.left(1).to_lower() + n.substr(1)
+	return n
 
 static func nome_unita(tipo: int) -> String:
 	return "agente" if tipo == 0 else "squadra"
