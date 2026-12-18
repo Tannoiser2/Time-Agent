@@ -62,6 +62,7 @@ var tut_passo := 0          # passo corrente del tutorial guidato
 var tut_coda := []          # spiegazioni in attesa (la partita si ferma finché non si preme Continua)
 var tut_cons := ""          # consiglio mostrato nella guida
 var tut_nascosta := false
+var pv_vis := {}            # punti vittoria mostrati dall'istogramma (animazione)
 var pagina_regole := 0
 var capitolo := 0
 var passa_a := -1
@@ -1087,6 +1088,71 @@ func _img(padre: Control, x: float, y: float, w: float, h: float, percorso: Stri
 	return tr
 
 ## esagono disegnato (per i pulsanti delle tecnologie e le decorazioni), niente simboli dei font
+## istogramma dei punti vittoria: una colonna sottile per razza, un segmento per punto,
+## che sale e scende animata; in anteprima mostra in verde i punti che si guadagnerebbero e in rosso quelli persi
+class _Istogramma extends Control:
+	var razze := []          # [[razza, colore, sigla, pv bersaglio, delta anteprima]]
+	var vis: Dictionary      # razza -> pv mostrati (condiviso con main, così l'animazione continua fra un ridisegno e l'altro)
+	var scala := 60.0
+	var font: Font
+	func _process(d: float) -> void:
+		var mosso := false
+		for x in razze:
+			var r: int = x[0]
+			var obiettivo := float(x[3])
+			var v := float(vis.get(r, obiettivo))
+			if absf(v - obiettivo) > 0.01:
+				v = move_toward(v, obiettivo, maxf(4.0, absf(obiettivo - v) * 3.0) * d)
+				vis[r] = v
+				mosso = true
+			else:
+				vis[r] = obiettivo
+		if mosso:
+			queue_redraw()
+	func _draw() -> void:
+		var n := razze.size()
+		if n == 0:
+			return
+		var col_w := size.x / n
+		var basso := size.y - 74.0
+		var alto := 26.0
+		var uh := (basso - alto) / scala
+		for i in n:
+			var x: Array = razze[i]
+			var r: int = x[0]
+			var c: Color = x[1]
+			var v := float(vis.get(r, float(x[3])))
+			var dlt := int(x[4])
+			var cx := col_w * i + col_w / 2.0
+			var bw := minf(4.0, col_w * 0.3)
+			# guida di fondo
+			draw_rect(Rect2(cx - bw / 2, alto, bw, basso - alto), Color(1, 1, 1, 0.04))
+			var pieni := int(round(v))
+			for k in mini(pieni, int(scala)):
+				var y0 := basso - (k + 1) * uh
+				var cc := c
+				if dlt < 0 and k >= pieni + dlt:
+					cc = Color("#ff4d5e")   # punti che si perderebbero
+				draw_rect(Rect2(cx - bw / 2, y0 + 0.6, bw, maxf(0.8, uh - 1.2)), cc)
+			if dlt > 0:
+				for k in range(pieni, mini(pieni + dlt, int(scala))):
+					var y1 := basso - (k + 1) * uh
+					draw_rect(Rect2(cx - bw / 2, y1 + 0.6, bw, maxf(0.8, uh - 1.2)), Color("#49e39a"), false, 1.0)
+			var testo := str(int(round(v)))
+			var tc := Color(0.9, 0.92, 1.0)
+			if dlt != 0:
+				testo = "%+d" % dlt
+				tc = Color("#49e39a") if dlt > 0 else Color("#ff4d5e")
+			var tw := font.get_string_size(testo, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			var ytop := basso - maxf(v, v + dlt) * uh - 6 - (12.0 if i % 2 == 1 else 0.0)
+			draw_string(font, Vector2(cx - tw / 2, maxf(12.0, ytop)), testo, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tc)
+			# nome ruotato di 90 gradi sotto la colonna
+			draw_set_transform(Vector2(cx + 5, basso + 8), -PI / 2)
+			var nome: String = x[2]
+			var nw := font.get_string_size(nome, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			draw_string(font, Vector2(-nw, 0), nome, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, c.lightened(0.25))
+			draw_set_transform(Vector2.ZERO, 0)
+
 class _Esagono extends Control:
 	var colore := Color.WHITE
 	var pieno := true
@@ -1347,7 +1413,9 @@ func _partita(w: float, h: float) -> void:
 	_pannello_destro(radice, w - dx, alto, dx, h - alto - basso)
 	_tecnologie(radice, sx + 10, alto + 8, w - sx - dx - 20)
 	_diario(radice, 0, h - basso, w, basso)
-	_guida(sx + 10, h - basso - 226, w - sx - dx - 20)
+	var iw := 118.0
+	_istogramma(sx + 6, alto + 58, iw, h - alto - 58 - basso - 8)
+	_guida(sx + 14 + iw, h - basso - 226, w - sx - dx - 28 - iw)
 
 func _testo_fase() -> String:
 	if R == null:
@@ -1756,6 +1824,65 @@ func _effetto_testo(n: int, alterare: bool, giri: int, r: int, solo_tec := false
 	if not parti.is_empty():
 		s += ". " + ", ".join(parti)
 	return s + "."
+
+## variazione dei PV di ogni razza se si alterasse (o ruotasse) il nodo n
+func delta_pv(n: int, alterare: bool, giri: int) -> Dictionary:
+	var prima := R.stato_attuale()
+	var st_prima := {}
+	if n >= Regole.INV:
+		R.S["inv_orig"][n - Regole.INV] = not bool(R.S["inv_orig"][n - Regole.INV])
+	else:
+		st_prima = R.S["tess"][n].duplicate()
+		if alterare:
+			R.S["tess"][n]["inv"] = not bool(R.S["tess"][n]["inv"])
+		R.S["tess"][n]["rot"] = posmod(int(R.S["tess"][n]["rot"]) + giri, 6)
+	var dopo := R.stato_attuale()
+	if n >= Regole.INV:
+		R.S["inv_orig"][n - Regole.INV] = not bool(R.S["inv_orig"][n - Regole.INV])
+	else:
+		R.S["tess"][n]["inv"] = st_prima["inv"]
+		R.S["tess"][n]["rot"] = st_prima["rot"]
+	var out := {}
+	for rr in R.S["razze"]:
+		out[int(rr)] = Regole.punti_da(dopo, rr, "pv") - Regole.punti_da(prima, rr, "pv")
+	return out
+
+## anteprima dell'istogramma: quando decidi se cambiare un evento, mostra come cambierebbero i punti
+func _anteprima_pv() -> Dictionary:
+	if R == null or bool(R.S["fine"]) or not _io_decido():
+		return {}
+	var cd := R.chi_decide()
+	if str(cd[1]) != "gioco:modifiche" or sel_nodo < 0:
+		return {}
+	if R.puo_alterare(sel_nodo) != "" or R.costo_alterazione(sel_nodo) < 0:
+		return {}
+	var gia: Dictionary = R.S["alt"].get(str(sel_nodo), {})
+	if gia.has("ev"):
+		return {}
+	return delta_pv(sel_nodo, true, 0)
+
+func _istogramma(x: float, y: float, w: float, h: float) -> void:
+	if R == null:
+		return
+	var fondo := _pan(radice, x, y, w, h, Color(0.03, 0.04, 0.12, 0.78), CIANO.darkened(0.6), 1, 8)
+	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lab(fondo, 0, 4, w, "PUNTI VITTORIA", 11, GRIGIO, font_m, HORIZONTAL_ALIGNMENT_CENTER)
+	var ist := _Istogramma.new()
+	ist.position = Vector2(4, 16)
+	ist.size = Vector2(w - 8, h - 20)
+	ist.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ist.font = font_m
+	ist.vis = pv_vis
+	var ant := _anteprima_pv()
+	var massimo := 40
+	var ordine: Array = R.S["ordine"] if not R.S["ordine"].is_empty() else R.S["razze"]
+	for r in ordine:
+		var pv := R.pv(int(r))
+		var dlt := int(ant.get(int(r), 0))
+		massimo = maxi(massimo, pv + maxi(0, dlt))
+		ist.razze.append([int(r), D.COLORE[int(r)], D.NOME_RAZZA[int(r)], pv, dlt])
+	ist.scala = float(int(ceil(massimo / 10.0)) * 10)
+	fondo.add_child(ist)
 
 ## scheda della tessera scelta: evento, costo ed effetti sulle razze
 func _info_nodo(p: Control, x: float, y: float, w: float, h: float) -> void:

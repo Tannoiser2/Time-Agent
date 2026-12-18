@@ -419,7 +419,7 @@ void fragment() {
 	es.position.y = 0.105
 	var pm := ShaderMaterial.new()
 	pm.shader = _shader_esagono()
-	pm.set_shader_parameter("tex", load("res://assets/img/tec_%d.webp" % t))
+	pm.set_shader_parameter("tex", load("res://assets/img/tec3d_vista_%d.webp" % t))
 	pm.set_shader_parameter("bordo", D.TEC_COLORE[t])
 	es.material_override = pm
 	n.set_meta("mat2d", pm)
@@ -477,8 +477,11 @@ void fragment() {
 	vec2 q = abs(p);
 	float d = max(q.x * 0.866025 + q.y * 0.5, q.y);
 	if (d > 0.866) discard;
-	vec2 uv = vec2(0.5 + p.x * 0.42, 0.45 + p.y * 0.42);
-	vec3 c = texture(tex, uv).rgb;
+	// il modello 3D visto di fronte, su fondo scuro del colore della tecnologia
+	vec2 uv = vec2(0.5 + p.x * 0.5, 0.5 + p.y * 0.5);
+	vec4 m = texture(tex, uv);
+	vec3 fondo = mix(vec3(0.05, 0.06, 0.14), bordo.rgb * 0.25, 0.6);
+	vec3 c = mix(fondo, m.rgb * 1.15, m.a);
 	float l = dot(c, vec3(0.3, 0.59, 0.11));
 	c = mix(c, vec3(l) * vec3(0.55, 0.57, 0.65), grigio);
 	float b = smoothstep(0.80, 0.83, d);
@@ -679,16 +682,24 @@ func _base(r: int) -> void:
 	var n := Node3D.new()
 	n.position = pos_base(r)
 	add_child(n)
+	# base rettangolare: le pedine stanno dentro, le macchine del tempo sul bordo davanti
 	var p := MeshInstance3D.new()
-	var c := CylinderMesh.new()
-	c.top_radius = 1.2
-	c.bottom_radius = 1.28
-	c.height = 0.1
-	c.radial_segments = 6
+	var c := BoxMesh.new()
+	c.size = Vector3(2.7, 0.1, 2.15)
 	p.mesh = c
-	p.material_override = mat(D.COLORE[r].darkened(0.55), 0.35, 0.5, 0.4)
+	p.position.y = 0.05
+	p.material_override = mat(D.COLORE[r].darkened(0.6), 0.3, 0.5, 0.4)
 	n.add_child(p)
-	_scritta(D.NOME_RAZZA[r].to_upper(), n.position + Vector3(0, 0.08, 1.05), 30, D.COLORE[r].lightened(0.25))
+	for lato in [[Vector3(0, 0.12, -1.06), Vector3(2.76, 0.06, 0.06)], [Vector3(0, 0.12, 1.06), Vector3(2.76, 0.06, 0.06)],
+			[Vector3(-1.36, 0.12, 0), Vector3(0.06, 0.06, 2.18)], [Vector3(1.36, 0.12, 0), Vector3(0.06, 0.06, 2.18)]]:
+		var b := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = lato[1]
+		b.mesh = bm
+		b.position = lato[0]
+		b.material_override = mat(D.COLORE[r], 1.2, 0.2, 0.3)
+		n.add_child(b)
+	_scritta(D.NOME_RAZZA[r].to_upper(), n.position + Vector3(0, 0.08, 1.38), 30, D.COLORE[r].lightened(0.25))
 	basi[r] = n
 
 # ------------------------------------------------------------------ aggiornamento
@@ -954,9 +965,18 @@ func _disegna_tessera(h: int, noto: bool, luce: Array = []) -> void:
 	var inv_tec := R.invenzione_di(h)
 	if inv_tec >= 0:
 		col_nodo = D.TEC_COLORE[inv_tec]
-	elif c2.begins_with("ev:"):
-		col_nodo = Color("#c9b98f")
-	cr.material_override = mat(col_nodo, 0.35 if speciale else 0.15, 0.3, 0.3, 0.9)
+	var luce_nodo := 0.35 if speciale else 0.15
+	if c2.begins_with("ev:"):
+		# il cristallo dell'evento: colori accesi se è in vigore, grigio spento se non è mai accaduto
+		if _contorni.is_empty():
+			_contorni = JSON.parse_string(FileAccess.get_file_as_string("res://assets/img/eventi3d/contorni.json"))
+		if bool(st["inv"]):
+			col_nodo = Color("#6a6d75")
+			luce_nodo = 0.0
+		else:
+			col_nodo = Color(str(_contorni[c2.substr(3)]["col"]))
+			luce_nodo = 1.4
+	cr.material_override = mat(col_nodo, luce_nodo, 0.3, 0.3, 0.9)
 	n.add_child(cr)
 	if speciale:
 		var testo2 := ""
@@ -1115,7 +1135,7 @@ func posto_unita(u: Dictionary, indice: int, totale: int) -> Vector3:
 		var b := pos_base(int(u["r"]))
 		var col := indice % 4
 		var riga := indice / 4
-		return b + Vector3((col - 1.5) * 0.58, 0.08, -0.55 + riga * 0.42)
+		return b + Vector3((col - 1.5) * 0.62, 0.1, -0.68 + riga * 0.5)
 	var c := pos_nodo(n)
 	var raggio := 0.6 if n < Regole.INV else 0.75
 	var ang := TAU * float(indice) / maxf(1.0, totale) + 0.5
@@ -1167,7 +1187,7 @@ func _aggiorna_pedine() -> void:
 			tm.outer_radius = 0.17
 			an.mesh = tm
 			an.set_meta("tm", true)
-			an.position = Vector3((i - (tot - 1) / 2.0) * 0.34, 0.3, 0.62)
+			an.position = Vector3((i - (tot - 1) / 2.0) * 0.32, 0.28, 0.86)
 			an.rotation_degrees = Vector3(0, 0, 90)
 			var libera := i >= usate
 			an.material_override = mat(Color("#5ff3ff") if libera else Color("#334"), 1.8 if libera else 0.0)
@@ -1260,7 +1280,7 @@ func vista(tipo: String) -> void:
 		"2d":
 			yaw = 0.0
 			dist = 33.0
-			bersaglio = Vector3(0, 0, 2.4)
+			bersaglio = Vector3(-1.8, 0, 2.4)   # spazio a sinistra per l'istogramma dei punti
 		"alto":
 			yaw = 0.0
 			pitch = deg_to_rad(88)
@@ -1294,7 +1314,8 @@ func ingresso(e: InputEvent) -> bool:
 		if g["dita"] >= 2 or (g["sposta"] as Vector2) != Vector2.ZERO:
 			if g["dita"] >= 2:
 				dist /= maxf(0.5, g["zoom"])
-				yaw += g["ruota"]
+				if not modo_2d:
+					yaw += g["ruota"]
 				pitch += g["inclina"] * 0.006
 				_sposta_schermo(g["sposta"])
 			else:
@@ -1330,8 +1351,9 @@ func ingresso(e: InputEvent) -> bool:
 			if _tasto == MOUSE_BUTTON_LEFT and not e.shift_pressed:
 				_sposta_schermo(e.relative)
 			else:
-				yaw -= e.relative.x * 0.006
-				pitch += e.relative.y * 0.006
+				if not modo_2d:
+					yaw -= e.relative.x * 0.006
+					pitch += e.relative.y * 0.006
 			aggiorna_camera()
 		return true
 	if e is InputEventMagnifyGesture:
