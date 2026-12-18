@@ -68,6 +68,10 @@ var duelli := []            # ricerche e combattimenti da mostrare nel pannello 
 var duello_t0 := 0
 const DUELLO_DURATA := 3600
 
+## operativi di una razza in un nodo (dopo l'azione)
+func _quanti(n: int, r: int) -> int:
+	return R.unita_in(n, r).size()
+
 func _duello(d: Dictionary) -> void:
 	if not replay.is_empty():
 		return
@@ -292,8 +296,8 @@ func _dopo_azione(prima: Dictionary) -> void:
 				dadi_ultimi = "Ricerca: " + ", ".join(testi)
 				for t in es["tiri"]:
 					_duello({"tipo": "RICERCA", "nodo": R.nome_nodo(int(e["n"])),
-						"a": [int(t["rc"]), int(t["tc"]), "Ricerca", int(t["xa"]), int(t["a"])],
-						"b": [int(t["rb"]), int(t["tb"]), "Nascondersi", int(t["xb"]), int(t["b"])],
+						"a": [int(t["rc"]), int(t["tc"]), "Ricerca", int(t["xa"]), int(t["a"]), _quanti(int(e["n"]), int(t["rc"]))],
+						"b": [int(t["rb"]), int(t["tb"]), "Nascondersi", int(t["xb"]), int(t["b"]), _quanti(int(e["n"]), int(t["rb"]))],
 						"esito": "TROVATO: ora si può attaccare" if t["ok"] else "NON TROVATO: resta nascosto",
 						"buono": bool(t["ok"]), "regola": "Ricerca + dado almeno pari a nascondersi + dado"})
 				rete.suono("trovato" if not es["trovati"].is_empty() else "dado")
@@ -303,8 +307,8 @@ func _dopo_azione(prima: Dictionary) -> void:
 					{"distrutto": "bersaglio distrutto", "entrambi": "pareggio: distrutti entrambi", "nulla": "nessun effetto"}[x["esito"]]]
 				tavolo.lampo(tavolo.pos_nodo(int(x["n"])), ROSSO if x["esito"] != "nulla" else GRIGIO, 1.2)
 				_duello({"tipo": "COMBATTIMENTO", "nodo": R.nome_nodo(int(x["n"])),
-					"a": [int(x["ra"]), int(x["ua"]), "Attacco", int(x["va"]), int(x["x"])],
-					"b": [int(x["rd"]), int(x["ud"]), "Difesa", int(x["vd"]), int(x["y"])],
+					"a": [int(x["ra"]), int(x["ua"]), "Attacco", int(x["va"]), int(x["x"]), _quanti(int(x["n"]), int(x["ra"]))],
+					"b": [int(x["rd"]), int(x["ud"]), "Difesa", int(x["vd"]), int(x["y"]), _quanti(int(x["n"]), int(x["rd"]))],
 					"esito": {"distrutto": "DIFENSORE DISTRUTTO", "entrambi": "PAREGGIO: ELIMINATI ENTRAMBI", "nulla": "NESSUN EFFETTO: il difensore resiste"}[x["esito"]],
 					"buono": x["esito"] != "nulla", "regola": "Attacco + dado più alto di difesa + dado; pari: muoiono entrambi"})
 				rete.suono("colpo" if x["esito"] != "nulla" else "dado")
@@ -1223,6 +1227,9 @@ class _Duello extends Control:
 			var tex := tex_a if lato == 0 else tex_b
 			var img := 110.0
 			draw_texture_rect(tex, Rect2(cx - img / 2, 58, img, img), false)
+			var quanti := int(x[5]) if x.size() > 5 else 1
+			if quanti > 1:
+				_testo(Vector2(cx + img / 2 - 4, 164), "×%d" % quanti, 18, col.lightened(0.35), font_b)
 			_testo(Vector2(cx, 188), "%s %d" % [x[2], int(x[3])], 17, col.lightened(0.3), font_b)
 			var v := int(x[4])
 			if not fermo:
@@ -1655,8 +1662,9 @@ func _pannello_destro(padre: Control, x: float, y: float, w: float, h: float) ->
 			var q := R.richiesta_opposizione()
 			var n := int(q[0])
 			sel_nodo = n
-			_rtl(p, 14, yy, cw, 150, "[b]%s[/b] ha operativi in [b]%s[/b], dove ci sono anche i tuoi. Ti opponi? Se ti opponi, non potrà alterare l'evento né ruotare la tessera finché non avrà eliminato tutti i tuoi operativi qui. La risposta vale per tutti i tuoi operativi in questa tessera." % [D.NOME_RAZZA[R.razza_attiva()], R.nome_nodo(n)], 17)
-			yy += 160
+			_rtl(p, 14, yy, cw, 96, "[b]%s[/b] è arrivata in [b]%s[/b], dove ci sono i tuoi. Se ti opponi non potrà cambiare la tessera finché non avrà eliminato tutti i tuoi operativi qui." % [D.NOME_RAZZA[R.razza_attiva()], R.nome_nodo(n)], 16)
+			yy += 98
+			yy = _tabella_opposizione(p, yy, cw, n, r)
 			_btn(p, 14, yy, cw / 2 - 5, 52, "Mi oppongo", func(): _manda({"a": "opp", "n": n, "r": r, "si": true}), Color("#7a1f3a"), 19)
 			_btn(p, 14 + cw / 2 + 5, yy, cw / 2 - 5, 52, "Non mi oppongo", func(): _manda({"a": "opp", "n": n, "r": r, "si": false}), PANNELLO2, 19)
 			yy += 66
@@ -1921,6 +1929,61 @@ func _effetto_testo(n: int, alterare: bool, giri: int, r: int, solo_tec := false
 		s += ". " + ", ".join(parti)
 	return s + "."
 
+## probabilità (su 36) che valore a + dado sia >= / > / == valore b + dado
+func _prob(a: int, b: int, modo: String) -> float:
+	var c := 0
+	for x in range(1, 7):
+		for y in range(1, 7):
+			var u := a + x
+			var v := b + y
+			if (modo == "ge" and u >= v) or (modo == "gt" and u > v) or (modo == "eq" and u == v):
+				c += 1
+	return c / 36.0
+
+## tabella per decidere se opporsi: cosa succede se non ti opponi, e che rischi corri se ti opponi
+func _tabella_opposizione(p: Control, yy: float, cw: float, n: int, io: int) -> float:
+	var lui := R.razza_attiva()
+	var col_io: Color = D.COLORE[io]
+	var col_lui: Color = D.COLORE[lui]
+	# se non ti opponi
+	var titolo := "[b]Se non ti opponi[/b]: "
+	if (n >= Regole.INV or R.scoperta(n)) and R.costo_alterazione(n) >= 0 and not R.S["alt"].get(str(n), {}).has("ev"):
+		var dl := delta_pv(n, true, 0)
+		var a := int(dl.get(io, 0))
+		var b := int(dl.get(lui, 0))
+		titolo += "se %s inverte l'evento tu [color=%s]%+d PV[/color], %s [color=%s]%+d PV[/color]." % [D.NOME_RAZZA[lui],
+			"#49e39a" if a > 0 else ("#ff6b7a" if a < 0 else "#c8cce0"), a, D.NOME_RAZZA[lui], "#49e39a" if b > 0 else ("#ff6b7a" if b < 0 else "#c8cce0"), b]
+	else:
+		titolo += "qui non c'è un evento da invertire, ma può ruotare la tessera e cambiare i flussi."
+	_rtl(p, 14, yy, cw, 50, titolo, 15)
+	yy += 52
+	_rtl(p, 14, yy, cw, 26, "[b]Se ti opponi[/b]: può cercarti e attaccarti.", 15)
+	yy += 28
+	# una riga per ogni coppia (suo tipo di operativo, tuo tipo di operativo)
+	var suoi := {}
+	var miei := {}
+	for u in R.unita_in(n):
+		if int(u["r"]) == lui:
+			suoi[int(u["t"])] = int(suoi.get(int(u["t"]), 0)) + 1
+		elif int(u["r"]) == io:
+			miei[int(u["t"])] = int(miei.get(int(u["t"]), 0)) + 1
+	for ts in suoi:
+		for tm in miei:
+			var vs: Array = D.valori(lui, ts)
+			var vm: Array = D.valori(io, tm)
+			var riga := _pan(p, 14, yy, cw, 76, Color(0.06, 0.07, 0.18, 0.9), Color("#2c3358"), 1, 6)
+			_img(riga, 2, 4, 60, 68, "res://assets/img/mini/%s_%s.webp" % [D.RAZZE[lui], "squadra" if ts == 1 else "agente"], false)
+			_lab(riga, 2, 54, 60, "×%d" % suoi[ts], 13, col_lui.lightened(0.3), font_m, HORIZONTAL_ALIGNMENT_RIGHT)
+			_img(riga, cw - 62, 4, 60, 68, "res://assets/img/mini/%s_%s.webp" % [D.RAZZE[io], "squadra" if tm == 1 else "agente"], false)
+			_lab(riga, cw - 62, 54, 60, "×%d" % miei[tm], 13, col_io.lightened(0.3), font_m, HORIZONTAL_ALIGNMENT_RIGHT)
+			var trova := _prob(int(vs[0]), int(vm[1]), "ge")
+			var distr := _prob(int(vs[2]), int(vm[3]), "gt")
+			var pari := _prob(int(vs[2]), int(vm[3]), "eq")
+			_rtl(riga, 64, 3, cw - 130, 72, "[center][b]%d%%[/b] ti trova\n[b]%d%%[/b] ti distrugge, %d%% pari\n[font_size=11][color=#8a90b0]ric. %d / nasc. %d · att. %d / dif. %d[/color][/font_size][/center]" % [
+				roundi(trova * 100), roundi(distr * 100), roundi(pari * 100), int(vs[0]), int(vm[1]), int(vs[2]), int(vm[3])], 14)
+			yy += 80
+	return yy + 6
+
 func _scheda_duello(x: float, y: float, w: float) -> void:
 	var d: Dictionary = duelli[0]
 	var p := _pan(radice, x, y, w, 410, Color(0.03, 0.04, 0.12, 1.0), ORO, 2, 12)
@@ -1932,7 +1995,7 @@ func _scheda_duello(x: float, y: float, w: float) -> void:
 	c.font_b = font_m
 	for lato in [0, 1]:
 		var u: Array = d["a"] if lato == 0 else d["b"]
-		var tex: Texture2D = load("res://assets/img/pedina/%s_%s.webp" % [D.RAZZE[int(u[0])], "squadra" if int(u[1]) == 1 else "agente"])
+		var tex: Texture2D = load("res://assets/img/mini/%s_%s.webp" % [D.RAZZE[int(u[0])], "squadra" if int(u[1]) == 1 else "agente"])
 		if lato == 0:
 			c.tex_a = tex
 			c.col_a = D.COLORE[int(u[0])]
@@ -1975,6 +2038,11 @@ func _anteprima_pv() -> Dictionary:
 	if R == null or bool(R.S["fine"]) or not _io_decido():
 		return {}
 	var cd := R.chi_decide()
+	if str(cd[1]) == "opposizione":
+		var n_o := int(R.richiesta_opposizione()[0])
+		if (n_o >= Regole.INV or R.scoperta(n_o)) and R.costo_alterazione(n_o) >= 0 and not R.S["alt"].get(str(n_o), {}).has("ev"):
+			return delta_pv(n_o, true, 0)
+		return {}
 	if str(cd[1]) != "gioco:modifiche" or sel_nodo < 0:
 		return {}
 	if R.puo_alterare(sel_nodo) != "" or R.costo_alterazione(sel_nodo) < 0:
@@ -2343,6 +2411,8 @@ func _prova(tipo: String) -> void:
 					var cdx := R.chi_decide()
 					if int(R.S["turno"]) >= int(par.get("turni", "4")) and (fase_voluta == "" or (int(cdx[0]) == 5 and cdx[1] == fase_voluta)):
 						break
+					if par.has("opp") and cdx[1] == "opposizione" and int(R.S["turno"]) >= 2:
+						break
 					var a := ia.decidi()
 					if a.is_empty() or not R.applica(a):
 						var ripiego := {"qg:mantieni": "fine_qg", "gioco:movimento": "fine_mov", "gioco:scontri": "fine_scontri", "gioco:modifiche": "fine_turno"}
@@ -2353,6 +2423,9 @@ func _prova(tipo: String) -> void:
 						azioni.append(a)
 					passi += 1
 				R.S["gioc"][5]["tipo"] = "umano"
+				if par.has("opp") and R.chi_decide()[1] == "opposizione":
+					R.S["gioc"][5]["tipo"] = "ia"
+					R.S["gioc"][R.giocatore_di(int(R.chi_decide()[0]))]["tipo"] = "umano"
 				_inizia_schermo_partita()
 				if par.has("replay"):
 					gioc_cfg = R.S["gioc"].duplicate(true)
