@@ -358,11 +358,12 @@ void fragment() {
 	vec3 c = texture(tex, UV).rgb;
 	float l = dot(c, vec3(0.3, 0.59, 0.11));
 	vec3 g = vec3(l) * vec3(0.5, 0.52, 0.6);
+	c = clamp(mix(vec3(l), c, 1.4) * 1.1, 0.0, 1.0);
 	ALBEDO = mix(c, g, grigio);
 	ROUGHNESS = 0.65;
 	METALLIC = 0.25;
 	float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
-	EMISSION = alone.rgb * fr * forza_alone + c * 0.06 * (1.0 - grigio);
+	EMISSION = alone.rgb * fr * forza_alone + c * 0.25 * (1.0 - grigio);
 }
 """
 	var n := Node3D.new()
@@ -408,8 +409,83 @@ void fragment() {
 	n.set_meta("mat", sm)
 	for mi in mod.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).material_override = sm
+	_solo(perno, false)
+	# vista 2D: esagono piatto con l'illustrazione della tecnologia
+	var es := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(raggio_base * 2.0, raggio_base * 2.0)
+	es.mesh = qm
+	es.rotation_degrees.x = -90
+	es.position.y = 0.105
+	var pm := ShaderMaterial.new()
+	pm.shader = _shader_esagono()
+	pm.set_shader_parameter("tex", load("res://assets/img/tec_%d.webp" % t))
+	pm.set_shader_parameter("bordo", D.TEC_COLORE[t])
+	es.material_override = pm
+	n.set_meta("mat2d", pm)
+	n.add_child(es)
+	_solo(es, true)
 	_stato_macchina(n, t, 0)
 	return n
+
+## nodi visibili solo in una delle due viste
+func _solo(nodo: Node3D, in_2d: bool) -> void:
+	nodo.add_to_group("solo2d" if in_2d else "solo3d")
+	nodo.visible = in_2d == modo_2d
+
+func _applica_modo() -> void:
+	for nd in get_tree().get_nodes_in_group("solo2d"):
+		(nd as Node3D).visible = modo_2d
+	for nd in get_tree().get_nodes_in_group("solo3d"):
+		(nd as Node3D).visible = not modo_2d
+
+var _sh_vivo: Shader
+func _shader_vivo() -> Shader:
+	if _sh_vivo == null:
+		_sh_vivo = Shader.new()
+		_sh_vivo.code = """
+shader_type spatial;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform float saturazione = 1.45;
+uniform float luce_propria = 0.38;
+void fragment() {
+	vec3 c = texture(tex, UV).rgb;
+	float l = dot(c, vec3(0.3, 0.59, 0.11));
+	c = clamp(mix(vec3(l), c, saturazione) * 1.12, 0.0, 1.0);
+	ALBEDO = c;
+	ROUGHNESS = 0.7;
+	METALLIC = 0.05;
+	EMISSION = c * luce_propria;
+}
+"""
+	return _sh_vivo
+
+var _sh_esa: Shader
+func _shader_esagono() -> Shader:
+	if _sh_esa == null:
+		_sh_esa = Shader.new()
+		_sh_esa.code = """
+shader_type spatial;
+render_mode unshaded;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform vec4 bordo : source_color;
+uniform float grigio = 0.0;
+uniform float luce = 1.0;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	// esagono con i vertici a destra e a sinistra, come le tessere
+	vec2 q = abs(p);
+	float d = max(q.x * 0.866025 + q.y * 0.5, q.y);
+	if (d > 0.866) discard;
+	vec2 uv = vec2(0.5 + p.x * 0.42, 0.45 + p.y * 0.42);
+	vec3 c = texture(tex, uv).rgb;
+	float l = dot(c, vec3(0.3, 0.59, 0.11));
+	c = mix(c, vec3(l) * vec3(0.55, 0.57, 0.65), grigio);
+	float b = smoothstep(0.80, 0.83, d);
+	ALBEDO = mix(c * (0.55 + 0.45 * luce), bordo.rgb * (0.4 + 0.6 * luce), b);
+}
+"""
+	return _sh_esa
 
 ## stato: 0 scollegata (grigia), 1 collegata per presunzione (a colori), 2 collegata davvero (alone e rotazione)
 func _stato_macchina(n: Node3D, t: int, stato: int) -> void:
@@ -420,6 +496,10 @@ func _stato_macchina(n: Node3D, t: int, stato: int) -> void:
 	sm.set_shader_parameter("grigio", 1.0 if stato == 0 else 0.0)
 	var lum_col: float = D.TEC_COLORE[t].get_luminance()
 	sm.set_shader_parameter("forza_alone", (0.9 - lum_col * 0.6) if stato == 2 else 0.0)
+	var pm: ShaderMaterial = n.get_meta("mat2d")
+	pm.set_shader_parameter("grigio", 1.0 if stato == 0 else 0.0)
+	pm.set_shader_parameter("luce", 1.0 if stato == 2 else (0.7 if stato == 1 else 0.3))
+	pm.set_shader_parameter("bordo", D.TEC_COLORE[t] if stato > 0 else Color("#3a3f5a"))
 	var bordo: MeshInstance3D = n.get_node("bordo")
 	bordo.material_override = mat(D.TEC_COLORE[t], 1.8, 0.1, 0.3) if stato == 2 else (mat(D.TEC_COLORE[t].darkened(0.3), 0.4, 0.1, 0.4) if stato == 1 else mat(Color("#3a3f5a"), 0.0, 0.3, 0.6))
 	n.set_meta("gira", stato == 2)
@@ -525,6 +605,22 @@ void fragment() {
 	g.add_child(l)
 	g.set_meta("nome", D.EVENTI[k]["nome"])
 	g.set_meta("stato", -1)
+	for c in [filo, perno, l]:
+		_solo(c, false)
+	# vista 2D: il gettone steso sulla tessera, con il nome sotto
+	var piatto := MeshInstance3D.new()
+	var pq := QuadMesh.new()
+	var a2 := 0.95
+	pq.size = Vector2(a2 * larg / alt, a2)
+	piatto.mesh = pq
+	piatto.rotation_degrees.x = -90
+	piatto.position = Vector3(0, 0.42, -0.08)
+	piatto.material_override = mf
+	g.add_child(piatto)
+	_solo(piatto, true)
+	var l2 := _scritta_figlia(g, D.EVENTI[k]["nome"], Vector3(0, 0.43, 0.52), 24, Color("#ffe9b0"))
+	l2.name = "nome2d"
+	_solo(l2, true)
 	gettoni[h] = g
 	return g
 
@@ -548,6 +644,9 @@ func _aggiorna_gettoni() -> void:
 		var l: Label3D = g.get_node("nome")
 		l.text = str(g.get_meta("nome")) + ("\nnon è mai accaduto" if inv else "")
 		l.modulate = Color("#b8bcc8") if inv else Color("#ffe9b0")
+		var l2: Label3D = g.get_node("nome2d")
+		l2.modulate = l.modulate
+		(g.get_meta("mat") as ShaderMaterial).set_shader_parameter("grigio", 0.9 if inv else 0.0)
 
 func _process(delta: float) -> void:
 	for h in gettoni:
@@ -977,15 +1076,11 @@ func _figura(r: int, squadra: bool) -> Node3D:
 	if not _pedine3d.has(chiave):
 		_pedine3d[chiave] = load("res://assets/modelli/pedine/%s.glb" % chiave)
 	if not _mat_pedine.has(r):
-		var m := StandardMaterial3D.new()
-		m.albedo_texture = load("res://assets/modelli/pedine/%s.webp" % D.RAZZE[r])
-		m.roughness = 0.75
-		m.metallic = 0.1
-		# un po' di luce propria: la luce principale le illumina da dietro
-		m.emission_enabled = true
-		m.emission_texture = m.albedo_texture
-		m.emission = Color(1, 1, 1)
-		m.emission_energy_multiplier = 0.2
+		# colori accesi: saturazione rinforzata e un po' di luce propria
+		# (la luce principale le illumina da dietro), senza bruciare i chiari
+		var m := ShaderMaterial.new()
+		m.shader = _shader_vivo()
+		m.set_shader_parameter("tex", load("res://assets/modelli/pedine/%s.webp" % D.RAZZE[r]))
 		_mat_pedine[r] = m
 	var mod: Node3D = (_pedine3d[chiave] as PackedScene).instantiate()
 	mod.rotation_degrees.y = -90   # di fronte al presente
@@ -995,6 +1090,23 @@ func _figura(r: int, squadra: bool) -> Node3D:
 	for mi in mod.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).material_override = _mat_pedine[r]
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_solo(mod, false)
+	# vista 2D: la pedina di cartone stesa sulla basetta
+	var pz := MeshInstance3D.new()
+	var pq := QuadMesh.new()
+	pq.size = Vector2.ONE * (0.62 if squadra else 0.54)
+	pz.mesh = pq
+	pz.rotation_degrees.x = -90
+	pz.position.y = 0.5
+	if not _mat_pedine.has("2d_" + chiave):
+		var m2 := StandardMaterial3D.new()
+		m2.albedo_texture = load("res://assets/img/pedina/%s.webp" % chiave)
+		m2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mat_pedine["2d_" + chiave] = m2
+	pz.material_override = _mat_pedine["2d_" + chiave]
+	n.add_child(pz)
+	_solo(pz, true)
 	return n
 
 func posto_unita(u: Dictionary, indice: int, totale: int) -> Vector3:
@@ -1139,6 +1251,11 @@ func aggiorna_camera() -> void:
 
 func vista(tipo: String) -> void:
 	modo_2d = tipo == "2d"
+	_applica_modo()
+	for h in gettoni:
+		if is_instance_valid(gettoni[h]):
+			gettoni[h].set_meta("stato", -1)
+	_aggiorna_gettoni()
 	match tipo:
 		"2d":
 			yaw = 0.0
