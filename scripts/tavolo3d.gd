@@ -426,6 +426,7 @@ func _stato_macchina(n: Node3D, t: int, stato: int) -> void:
 ## gettone di un evento: sagoma illustrata spessa (circa 3-4 mm in scala), che ruota a mezz'aria
 ## sopra il centro della tessera, appesa a un filo luminoso; il bordo prende il colore di chi la controlla
 var _contorni := {}
+var shader_gettone: Shader
 var gettoni := {}   # esagono -> nodo del gettone
 const SPESSORE_GETTONE := 0.07
 const QUOTA_GETTONE := 0.85
@@ -454,15 +455,27 @@ func _gettone(k: String, h: int) -> Node3D:
 	perno.position.y = QUOTA_GETTONE
 	g.add_child(perno)
 	var tex := _tex("res://assets/img/eventi3d/%s.webp" % k)
-	var mf := StandardMaterial3D.new()
-	mf.albedo_texture = tex
-	mf.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	mf.alpha_scissor_threshold = 0.5
-	mf.roughness = 0.6
-	mf.emission_enabled = true
-	mf.emission_texture = tex
-	mf.emission = Color(1, 1, 1)
-	mf.emission_energy_multiplier = 0.25
+	if shader_gettone == null:
+		shader_gettone = Shader.new()
+		shader_gettone.code = """
+shader_type spatial;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform float grigio = 0.0;
+void fragment() {
+	vec4 c = texture(tex, UV);
+	float l = dot(c.rgb, vec3(0.3, 0.59, 0.11));
+	vec3 g = vec3(l) * vec3(0.8, 0.74, 0.78);
+	ALBEDO = mix(c.rgb, g, grigio);
+	EMISSION = c.rgb * 0.22 * (1.0 - grigio);
+	ROUGHNESS = 0.6;
+	ALPHA = c.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
+}
+"""
+	var mf := ShaderMaterial.new()
+	mf.shader = shader_gettone
+	mf.set_shader_parameter("tex", tex)
+	g.set_meta("mat", mf)
 	for lato in [1.0, -1.0]:
 		var q := MeshInstance3D.new()
 		var qm := QuadMesh.new()
@@ -508,49 +521,41 @@ func _gettone(k: String, h: int) -> Node3D:
 	l.position = Vector3(0, QUOTA_GETTONE - 0.1, 0.2)
 	l.name = "nome"
 	g.add_child(l)
+	g.set_meta("nome", D.EVENTI[k]["nome"])
+	g.set_meta("stato", -1)
 	gettoni[h] = g
 	return g
 
-## chi controlla un evento: la razza (o il giocatore) che da sola ha operativi nella tessera;
-## -1 nessuno, -2 tessera contesa fra più giocatori
-func controllo(h: int) -> int:
-	var chi := -1
-	for u in R.unita_in(h):
-		var rr := int(u["r"])
-		if chi == -1:
-			chi = rr
-		elif not R.stessa_squadra(chi, rr):
-			return -2
-	return chi
-
+## stato dell'evento: in vigore (come è andata la storia) o invertito (non è mai accaduto).
+## In vigore: colori pieni, bordo dorato, ruota. Invertito: grigio, bordo e filo rossi, fermo di fronte.
 func _aggiorna_gettoni() -> void:
 	for h in gettoni.keys():
 		var g: Node3D = gettoni[h]
 		if not is_instance_valid(g) or g.is_queued_for_deletion():
 			gettoni.erase(h)
 			continue
-		var c := controllo(int(h))
-		var col := Color("#6b5a3a")
-		var em := 0.0
-		if c >= 0:
-			col = D.COLORE[c]
-			em = 1.3
-		elif c == -2:
-			col = Color("#e8e8f0")
-			em = 0.6
-		var f: MeshInstance3D = g.get_node("perno/fianco")
-		var fmat := mat(col, em, 0.3, 0.4).duplicate()
-		fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		f.material_override = fmat
 		var inv := bool(R.S["tess"][int(h)]["inv"])
-		g.get_node("filo").material_override = mat(Color("#ff2d2d") if inv else Color("#c9b98f"), 1.6 if inv else 0.6, 0.2, 0.4)
+		if int(g.get_meta("stato")) == int(inv):
+			continue
+		g.set_meta("stato", int(inv))
+		(g.get_meta("mat") as ShaderMaterial).set_shader_parameter("grigio", 0.85 if inv else 0.0)
+		var fmat := mat(Color("#ff2d2d") if inv else Color("#d9b45a"), 1.6 if inv else 0.5, 0.4, 0.4).duplicate()
+		fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		g.get_node("perno/fianco").material_override = fmat
+		g.get_node("filo").material_override = mat(Color("#ff2d2d") if inv else Color("#d9b45a"), 1.6 if inv else 0.6, 0.2, 0.4)
+		var l: Label3D = g.get_node("nome")
+		l.text = str(g.get_meta("nome")) + ("\nINVERTITO" if inv else "")
+		l.modulate = Color("#ff7a7a") if inv else Color("#ffe9b0")
+		if inv:
+			g.get_node("perno").rotation.y = 0.0
 
 func _process(delta: float) -> void:
 	for h in gettoni:
 		var g: Node3D = gettoni[h]
 		if is_instance_valid(g):
 			var p: Node3D = g.get_node("perno")
-			p.rotation.y += delta * 0.6
+			if int(g.get_meta("stato", 0)) != 1:
+				p.rotation.y += delta * 0.6
 			p.position.y = QUOTA_GETTONE + sin(Time.get_ticks_msec() / 900.0 + float(g.get_meta("fase"))) * 0.04
 
 	for n in sfere_inv + piloni:
