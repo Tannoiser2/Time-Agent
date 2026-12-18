@@ -1413,9 +1413,7 @@ func _partita(w: float, h: float) -> void:
 	_pannello_destro(radice, w - dx, alto, dx, h - alto - basso)
 	_tecnologie(radice, sx + 10, alto + 8, w - sx - dx - 20)
 	_diario(radice, 0, h - basso, w, basso)
-	var iw := 118.0
-	_istogramma(sx + 6, alto + 58, iw, h - alto - 58 - basso - 8)
-	_guida(sx + 14 + iw, h - basso - 226, w - sx - dx - 28 - iw)
+	_guida(sx + 10, h - basso - 226, w - sx - dx - 20)
 
 func _testo_fase() -> String:
 	if R == null:
@@ -1464,7 +1462,11 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 	var deci := int(R.chi_decide()[0])
 	var colonne := 3 if orizzontale else 1
 	var file := int(ceil(float(n) / colonne))
-	var rh := (h - 12) / file
+	# in verticale (pannello a sinistra) sotto le schede c'è l'istogramma dei punti vittoria
+	var hist_h := 0.0 if orizzontale else clampf(h * 0.27, 170.0, 250.0)
+	if hist_h > 0:
+		_istogramma(6, h - hist_h - 4, w - 12, hist_h, p)
+	var rh := (h - 12 - hist_h) / file
 	var cw := (w - 12) / colonne
 	for i in n:
 		var r: int = ordine[i]
@@ -1472,12 +1474,17 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 		var by := 6.0 + (i / colonne) * rh
 		var bordo: Color = D.COLORE[r] if r == deci else (D.COLORE[r].darkened(0.5) if r == att else Color("#252b4a"))
 		var c := _pan(p, bx, by, cw - 4, rh - 6, Color(0.04, 0.05, 0.14, 0.95), bordo, 3 if r == deci else 1, 8)
-		var lato := minf(rh - 16, 84.0)
-		_img(c, 6, 5, lato, rh - 16, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
-		var tx := lato + 14
+		var ch := rh - 6
+		# fascia in alto: nome, punti vittoria e punti risorsa su una riga
+		var fascia := _pan(c, 0, 0, cw - 4, 30, D.COLORE[r].darkened(0.55), D.COLORE[r].darkened(0.2), 0, 8)
+		fascia.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var posto := ("%d° " % (i + 1)) if not R.S["ordine"].is_empty() else ""
+		_lab(fascia, 8, 2, cw * 0.5, posto + D.NOME_RAZZA[r], 19, D.COLORE[r].lightened(0.45), font_m)
+		_rtl(fascia, cw * 0.42, 3, cw * 0.58 - 14, 26, "[right][color=#ffd36b]PV [b]%d[/b][/color]   [color=#7fe0ff]RP [b]%d[/b][/color][/right]" % [R.pv(r), R.rp(r)], 19)
+		var lato := minf(ch - 36, 62.0)
+		_img(c, 6, 33, lato * 0.8, ch - 37, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
+		var tx := lato * 0.8 + 14
 		var tw := cw - tx - 12
-		_lab(c, tx, 2, tw, D.NOME_RAZZA[r] + ("  (%d°)" % (i + 1) if not R.S["ordine"].is_empty() else ""), 18, D.COLORE[r].lightened(0.2), font_m)
-		_lab(c, tx, 24, tw, "PV %d   RP %d" % [R.pv(r), R.rp(r)], 17, TESTO, font_m)
 		var nel_p := 0
 		var nel_pas := 0
 		for u in R.S["unita"]:
@@ -1486,12 +1493,12 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 					nel_p += 1
 				else:
 					nel_pas += 1
-		if rh > 82:
-			_lab(c, tx, 46, tw, "Crediti %d   Macchine %d/%d" % [int(R.S["cr"][r]), R.tm_libere(r), int(R.S["tm"][r])], 15, ORO)
-			_lab(c, tx, 66, tw, "Presente %d   Passato %d" % [nel_p, nel_pas], 15, GRIGIO)
+		_lab(c, tx, 34, tw, "Crediti %d · Macchine libere %d/%d" % [int(R.S["cr"][r]), R.tm_libere(r), int(R.S["tm"][r])], 13, ORO)
+		if ch > 70:
+			_lab(c, tx, 53, tw, "Operativi: %d alla base, %d nel passato" % [nel_p, nel_pas], 13, TESTO)
 		var gi: Dictionary = R.S["gioc"][R.giocatore_di(r)]
-		if rh > 104:
-			_lab(c, tx, 86, tw, ("%s, " % gi["nome"] if str(gi["nome"]) != "" else "") + {"umano": "umano", "ia": "computer", "casa": "online"}.get(gi["tipo"], ""), 14, GRIGIO)
+		if ch > 92:
+			_lab(c, tx, 72, tw, ("%s, " % gi["nome"] if str(gi["nome"]) != "" else "") + {"umano": "umano", "ia": "computer", "casa": "online"}.get(gi["tipo"], ""), 13, GRIGIO)
 		var rr := r
 		var bt := Button.new()
 		bt.flat = true
@@ -1861,10 +1868,10 @@ func _anteprima_pv() -> Dictionary:
 		return {}
 	return delta_pv(sel_nodo, true, 0)
 
-func _istogramma(x: float, y: float, w: float, h: float) -> void:
+func _istogramma(x: float, y: float, w: float, h: float, padre: Control = null) -> void:
 	if R == null:
 		return
-	var fondo := _pan(radice, x, y, w, h, Color(0.03, 0.04, 0.12, 0.78), CIANO.darkened(0.6), 1, 8)
+	var fondo := _pan(padre if padre != null else radice, x, y, w, h, Color(0.03, 0.04, 0.12, 0.78), CIANO.darkened(0.6), 1, 8)
 	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lab(fondo, 0, 4, w, "PUNTI VITTORIA", 11, GRIGIO, font_m, HORIZONTAL_ALIGNMENT_CENTER)
 	var ist := _Istogramma.new()
@@ -1875,7 +1882,9 @@ func _istogramma(x: float, y: float, w: float, h: float) -> void:
 	ist.vis = pv_vis
 	var ant := _anteprima_pv()
 	var massimo := 40
-	var ordine: Array = R.S["ordine"] if not R.S["ordine"].is_empty() else R.S["razze"]
+	# ordine alfabetico fisso: le colonne non cambiano posto con l'ordine di gioco
+	var ordine: Array = (R.S["razze"] as Array).duplicate()
+	ordine.sort_custom(func(a, b): return str(D.NOME_RAZZA[int(a)]) < str(D.NOME_RAZZA[int(b)]))
 	for r in ordine:
 		var pv := R.pv(int(r))
 		var dlt := int(ant.get(int(r), 0))
