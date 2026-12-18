@@ -513,12 +513,12 @@ var _contorni := {}
 var shader_gettone: Shader
 var gettoni := {}   # esagono -> nodo del gettone
 const SPESSORE_GETTONE := 0.07
-const QUOTA_GETTONE := 1.35
+const QUOTA_GETTONE := 1.75
 func _gettone(k: String, h: int) -> Node3D:
 	if _contorni.is_empty():
 		_contorni = JSON.parse_string(FileAccess.get_file_as_string("res://assets/img/eventi3d/contorni.json"))
 	var info: Dictionary = _contorni[k]
-	var alt := 0.78
+	var alt := 0.95
 	var larg := alt * float(info["w"]) / float(info["h"])
 	var g := Node3D.new()
 	g.name = "gettone"
@@ -528,7 +528,7 @@ func _gettone(k: String, h: int) -> Node3D:
 	var fm := CylinderMesh.new()
 	fm.top_radius = 0.012
 	fm.bottom_radius = 0.012
-	fm.height = QUOTA_GETTONE - 0.2
+	fm.height = QUOTA_GETTONE - 0.2 - 0.26
 	filo.mesh = fm
 	filo.position.y = 0.2 + fm.height / 2
 	filo.material_override = mat(Color("#c9b98f"), 0.6, 0.2, 0.4)
@@ -548,9 +548,10 @@ uniform float grigio = 0.0;
 void fragment() {
 	vec4 c = texture(tex, UV);
 	float l = dot(c.rgb, vec3(0.3, 0.59, 0.11));
-	vec3 g = vec3(l) * vec3(0.8, 0.74, 0.78);
-	ALBEDO = mix(c.rgb, g, grigio);
-	EMISSION = c.rgb * 0.22 * (1.0 - grigio);
+	vec3 g = vec3(l) * vec3(0.5, 0.5, 0.55);
+	vec3 v = clamp(mix(vec3(l), c.rgb, 1.3) * 1.15, 0.0, 1.0);
+	ALBEDO = mix(v, g, grigio);
+	EMISSION = mix(v * 0.75, vec3(0.0), grigio);
 	ROUGHNESS = 0.6;
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
@@ -591,24 +592,41 @@ void fragment() {
 	fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	fianco.material_override = fmat
 	perno.add_child(fianco)
-	# nome dell'evento sotto la base del gettone (fermo, non ruota)
-	var l := Label3D.new()
-	l.text = D.EVENTI[k]["nome"]
-	l.font = font
-	l.font_size = 26
-	l.pixel_size = 0.005
-	l.outline_size = 8
-	l.outline_modulate = Color(0, 0, 0, 0.95)
-	l.modulate = Color("#ffe9b0")
-	l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	l.rotation_degrees.x = -32
-	# il nome sta sopra il gettone
-	l.position = Vector3(0, QUOTA_GETTONE + alt + 0.14, 0.05)
-	l.name = "nome"
-	g.add_child(l)
+	# targhetta con il nome attaccata sotto il gettone: ruota insieme a lui
+	var targa := MeshInstance3D.new()
+	var tbm := BoxMesh.new()
+	var nome_ev: String = D.EVENTI[k]["nome"]
+	tbm.size = Vector3(maxf(larg * 0.9, nome_ev.length() * 0.066 + 0.16), 0.2, SPESSORE_GETTONE + 0.02)
+	targa.mesh = tbm
+	targa.position.y = -0.13
+	targa.material_override = mat(Color("#14182e"), 0.0, 0.4, 0.4)
+	targa.name = "targa"
+	perno.add_child(targa)
+	var cornice := MeshInstance3D.new()
+	var cbm := BoxMesh.new()
+	cbm.size = tbm.size + Vector3(0.03, 0.03, -0.01)
+	cornice.mesh = cbm
+	cornice.position.y = -0.13
+	cornice.name = "cornice"
+	cornice.material_override = mat(Color("#d9b45a"), 0.8, 0.4, 0.4)
+	perno.add_child(cornice)
+	for lato in [1.0, -1.0]:
+		var lb := Label3D.new()
+		lb.text = D.EVENTI[k]["nome"]
+		lb.font = font
+		lb.font_size = 26
+		lb.pixel_size = 0.0042
+		lb.outline_size = 0
+		lb.modulate = Color("#ffe9b0")
+		lb.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		lb.position = Vector3(0, -0.13, lato * (tbm.size.z / 2 + 0.004))
+		if lato < 0:
+			lb.rotation_degrees.y = 180
+		lb.name = "nome" if lato > 0 else "nome_retro"
+		perno.add_child(lb)
 	g.set_meta("nome", D.EVENTI[k]["nome"])
 	g.set_meta("stato", -1)
-	for c in [filo, perno, l]:
+	for c in [filo, perno]:
 		_solo(c, false)
 	# vista 2D: il gettone steso sulla tessera, con il nome sotto
 	var piatto := MeshInstance3D.new()
@@ -644,11 +662,12 @@ func _aggiorna_gettoni() -> void:
 		fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		g.get_node("perno/fianco").material_override = fmat
 		g.get_node("filo").material_override = mat(Color("#8a8f99") if inv else Color("#d9b45a"), 0.2 if inv else 0.6, 0.2, 0.4)
-		var l: Label3D = g.get_node("nome")
-		l.text = str(g.get_meta("nome")) + ("\nnon è mai accaduto" if inv else "")
-		l.modulate = Color("#b8bcc8") if inv else Color("#ffe9b0")
+		var col_t := Color("#9a9ca6") if inv else Color("#ffe9b0")
+		(g.get_node("perno/nome") as Label3D).modulate = col_t
+		(g.get_node("perno/nome_retro") as Label3D).modulate = col_t
+		(g.get_node("perno/cornice") as MeshInstance3D).material_override = mat(Color("#55575e") if inv else Color("#d9b45a"), 0.0 if inv else 0.8, 0.4, 0.4)
 		var l2: Label3D = g.get_node("nome2d")
-		l2.modulate = l.modulate
+		l2.modulate = col_t
 		(g.get_meta("mat") as ShaderMaterial).set_shader_parameter("grigio", 0.9 if inv else 0.0)
 
 func _process(delta: float) -> void:
@@ -931,8 +950,7 @@ func _disegna_tessera(h: int, noto: bool, luce: Array = []) -> void:
 	if c_ev.begins_with("ev:"):
 		if _contorni.is_empty():
 			_contorni = JSON.parse_string(FileAccess.get_file_as_string("res://assets/img/eventi3d/contorni.json"))
-		var vivo := Color(str(_contorni[c_ev.substr(3)]["col"]))
-		corpo.material_override = mat(Color("#5a5c63"), 0.0, 0.3, 0.85) if bool(st["inv"]) else mat(vivo.darkened(0.35), 0.75, 0.2, 0.35)
+		pass   # la tessera resta come le altre: cambia colore solo la gemma al centro
 	var g := Node3D.new()
 	g.rotation.y = -deg_to_rad(int(st["rot"]) * 60.0)
 	n.add_child(g)
@@ -1104,7 +1122,7 @@ func _figura(r: int, squadra: bool) -> Node3D:
 		_mat_pedine[r] = m
 	var mod: Node3D = (_pedine3d[chiave] as PackedScene).instantiate()
 	mod.rotation_degrees.y = -90   # di fronte al presente
-	mod.scale = Vector3.ONE * (0.6 if squadra else 0.66)
+	mod.scale = Vector3.ONE * 0.6   # modelli normalizzati: agente e squadra con la stessa altezza
 	mod.position.y = 0.04
 	n.add_child(mod)
 	for mi in mod.find_children("*", "MeshInstance3D", true, false):
@@ -1180,18 +1198,71 @@ func _aggiorna_pedine() -> void:
 				c.queue_free()
 		var tot := int(R.S["tm"][r])
 		var usate := int(R.S["tm_usate"][r])
+		# le macchine del tempo della razza, in fila sul bordo davanti della base: grigie quelle già usate
+		var lung := minf(0.5, 2.5 / maxf(1.0, tot))
 		for i in tot:
-			var an := MeshInstance3D.new()
-			var tm := TorusMesh.new()
-			tm.inner_radius = 0.12
-			tm.outer_radius = 0.17
-			an.mesh = tm
-			an.set_meta("tm", true)
-			an.position = Vector3((i - (tot - 1) / 2.0) * 0.32, 0.28, 0.86)
-			an.rotation_degrees = Vector3(0, 0, 90)
 			var libera := i >= usate
-			an.material_override = mat(Color("#5ff3ff") if libera else Color("#334"), 1.8 if libera else 0.0)
-			b.add_child(an)
+			var px := (i - (tot - 1) / 2.0) * lung
+			var nave := _nave(int(r), libera, lung * 0.92)
+			nave.set_meta("tm", true)
+			nave.position = Vector3(px, 0.11, 0.84)
+			b.add_child(nave)
+
+var _navi := {}
+func _nave(r: int, libera: bool, lung: float) -> Node3D:
+	var n := Node3D.new()
+	var nome: String = D.RAZZE[r]
+	if not _navi.has(nome):
+		_navi[nome] = load("res://assets/modelli/macchine/%s.glb" % nome)
+	var k := "nave_%s_%s" % [nome, libera]
+	if not mat_cache.has(k):
+		var sm := ShaderMaterial.new()
+		sm.shader = _shader_vivo_grigio()
+		sm.set_shader_parameter("tex", load("res://assets/modelli/macchine/macchine.webp"))
+		sm.set_shader_parameter("grigio", 0.0 if libera else 0.9)
+		mat_cache[k] = sm
+		var m2 := StandardMaterial3D.new()
+		m2.albedo_texture = load("res://assets/img/macchina_%s.webp" % nome)
+		m2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m2.albedo_color = Color.WHITE if libera else Color(0.32, 0.33, 0.38)
+		mat_cache[k + "_2d"] = m2
+	var mod: Node3D = (_navi[nome] as PackedScene).instantiate()
+	mod.scale = Vector3.ONE * lung
+	for mi in mod.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_override = mat_cache[k]
+	n.add_child(mod)
+	_solo(mod, false)
+	# vista 2D: l'illustrazione della macchina
+	var q := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(lung * 0.95, lung * 0.95 * 0.45)
+	q.mesh = qm
+	q.rotation_degrees.x = -90
+	q.position.y = 0.02
+	q.material_override = mat_cache[k + "_2d"]
+	n.add_child(q)
+	_solo(q, true)
+	return n
+
+var _sh_vg: Shader
+func _shader_vivo_grigio() -> Shader:
+	if _sh_vg == null:
+		_sh_vg = Shader.new()
+		_sh_vg.code = """
+shader_type spatial;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform float grigio = 0.0;
+void fragment() {
+	vec3 c = texture(tex, UV).rgb;
+	float l = dot(c, vec3(0.3, 0.59, 0.11));
+	vec3 v = clamp(mix(vec3(l), c, 1.35) * 1.1, 0.0, 1.0);
+	vec3 g = vec3(l) * vec3(0.5, 0.52, 0.6);
+	ALBEDO = mix(v, g, grigio);
+	ROUGHNESS = 0.6;
+	EMISSION = mix(v * 0.3, vec3(0.0), grigio);
+}
+"""
+	return _sh_vg
 
 ## animazione di un salto nel tempo o di uno spostamento: la pedina vola lungo il percorso
 func anima(id: int, punti: Array, durata := 0.9) -> void:

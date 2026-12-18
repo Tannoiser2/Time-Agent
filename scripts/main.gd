@@ -1377,7 +1377,7 @@ func _entra(w: float, h: float) -> void:
 
 func _partita(w: float, h: float) -> void:
 	var verticale := h > w
-	var sx := 300.0 if not verticale else w
+	var sx := 400.0 if not verticale else w
 	var dx := 380.0 if not verticale else w
 	var alto := 58.0
 	var basso := 96.0
@@ -1462,12 +1462,12 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 	var deci := int(R.chi_decide()[0])
 	var colonne := 3 if orizzontale else 1
 	var file := int(ceil(float(n) / colonne))
-	# in verticale (pannello a sinistra) sotto le schede c'è l'istogramma dei punti vittoria
-	var hist_h := 0.0 if orizzontale else clampf(h * 0.27, 170.0, 250.0)
-	if hist_h > 0:
-		_istogramma(6, h - hist_h - 4, w - 12, hist_h, p)
-	var rh := (h - 12 - hist_h) / file
-	var cw := (w - 12) / colonne
+	# pannello a sinistra: a destra delle schede, per tutta l'altezza, l'istogramma dei punti vittoria
+	var hist_w := 0.0 if orizzontale else 104.0
+	if hist_w > 0:
+		_istogramma(w - hist_w - 4, 6, hist_w, h - 12, p)
+	var rh := (h - 12) / file
+	var cw := (w - 12 - hist_w) / colonne
 	for i in n:
 		var r: int = ordine[i]
 		var bx := 6.0 + (i % colonne) * cw
@@ -1480,7 +1480,9 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 		fascia.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var posto := ("%d° " % (i + 1)) if not R.S["ordine"].is_empty() else ""
 		_lab(fascia, 8, 2, cw * 0.5, posto + D.NOME_RAZZA[r], 19, D.COLORE[r].lightened(0.45), font_m)
-		_rtl(fascia, cw * 0.42, 3, cw * 0.58 - 14, 26, "[right][color=#ffd36b]PV [b]%d[/b][/color]   [color=#7fe0ff]RP [b]%d[/b][/color][/right]" % [R.pv(r), R.rp(r)], 19)
+		# i PV stanno nell'istogramma; qui crediti e punti risorsa
+		var pv_txt := ("[color=#ffd36b]PV [b]%d[/b][/color]   " % R.pv(r)) if orizzontale else ""
+		_rtl(fascia, cw * 0.36, 3, cw * 0.64 - 14, 26, "[right]%s[color=#ffd36b]Crediti [b]%d[/b][/color]   [color=#7fe0ff]RP [b]%d[/b][/color][/right]" % [pv_txt, int(R.S["cr"][r]), R.rp(r)], 18)
 		var lato := minf(ch - 36, 62.0)
 		_img(c, 6, 33, lato * 0.8, ch - 37, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
 		var tx := lato * 0.8 + 14
@@ -1493,7 +1495,7 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 					nel_p += 1
 				else:
 					nel_pas += 1
-		_lab(c, tx, 34, tw, "Crediti %d · Macchine libere %d/%d" % [int(R.S["cr"][r]), R.tm_libere(r), int(R.S["tm"][r])], 13, ORO)
+		_lab(c, tx, 34, tw, "Macchine del tempo libere: %d su %d" % [R.tm_libere(r), int(R.S["tm"][r])], 13, ORO)
 		if ch > 70:
 			_lab(c, tx, 53, tw, "Operativi: %d alla base, %d nel passato" % [nel_p, nel_pas], 13, TESTO)
 		var gi: Dictionary = R.S["gioc"][R.giocatore_di(r)]
