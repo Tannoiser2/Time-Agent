@@ -497,18 +497,15 @@ func _percorsi(t: int, rete: Dictionary) -> void:
 			if not visti.has(n):
 				visti[n] = true
 				coda.append(n)
-	# distanza dalle invenzioni lungo il percorso: il flusso va dal più vicino al più lontano
+	# distanza dal presente lungo il percorso (passi fino a un indicatore): ogni linea scorre
+	# dalla tessera più lontana a quella più vicina al presente. Il verso di un collegamento si
+	# decide una volta sola per la coppia di tessere, così le due metà non vanno mai una contro l'altra.
 	var dist := {}
 	var fila := []
-	for h in visti:
-		if capolinea.has(h) and not indicatori.has(h):
+	for h in indicatori:
+		if visti.has(h):
 			dist[h] = 0
 			fila.append(h)
-	if fila.is_empty():
-		for h in visti:
-			if capolinea.has(h):
-				dist[h] = 0
-				fila.append(h)
 	var i := 0
 	while i < fila.size():
 		var h: int = fila[i]
@@ -519,9 +516,21 @@ func _percorsi(t: int, rete: Dictionary) -> void:
 				fila.append(n)
 	for h in visti:
 		for n in adj[h]:
-			if visti.has(n):
-				# +1: verso il bordo (esce dalla tessera), -1: verso il centro (entra)
-				_effettivi["%d_%d_%d" % [t, h, adj[h][n]]] = 1 if int(dist.get(n, 0)) >= int(dist.get(h, 0)) else -1
+			if not visti.has(n) or h > n:
+				continue
+			# true: il flusso va da h a n
+			var dh := int(dist.get(h, 99))
+			var dn := int(dist.get(n, 99))
+			var verso_hn: bool
+			if dh != dn:
+				verso_hn = dh > dn
+			else:
+				var zh := centro(h).z
+				var zn := centro(n).z
+				verso_hn = zh < zn if absf(zh - zn) > 0.01 else centro(h).x < centro(n).x
+			# +1: esce dalla tessera verso il bordo, -1: entra verso il centro
+			_effettivi["%d_%d_%d" % [t, h, adj[h][n]]] = 1 if verso_hn else -1
+			_effettivi["%d_%d_%d" % [t, n, adj[n][h]]] = -1 if verso_hn else 1
 	for p in porte:
 		if visti.has(int(p[0])):
 			_effettivi["%d_%d_%d" % [t, int(p[0]), int(p[1])]] = 1 if indicatori.has(int(p[0])) and not _ingresso(t, int(p[0]), int(p[1])) else -1
