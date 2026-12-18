@@ -94,8 +94,8 @@ func mat(col: Color, emissione := 0.0, metallo := 0.2, rugosita := 0.5, alfa := 
 	mat_cache[k] = m
 	return m
 
-func mat_flusso(col: Color, forza := 1.0, vivo := 1.0) -> ShaderMaterial:
-	var k := "fl_%s_%s_%s" % [col.to_html(), forza, vivo]
+func mat_flusso(col: Color, forza := 1.0, vivo := 1.0, anima := 1.0) -> ShaderMaterial:
+	var k := "fl_%s_%s_%s_%s" % [col.to_html(), forza, vivo, anima]
 	if mat_cache.has(k):
 		return mat_cache[k]
 	var m := ShaderMaterial.new()
@@ -103,6 +103,7 @@ func mat_flusso(col: Color, forza := 1.0, vivo := 1.0) -> ShaderMaterial:
 	m.set_shader_parameter("colore", col)
 	m.set_shader_parameter("forza", forza)
 	m.set_shader_parameter("vivo", vivo)
+	m.set_shader_parameter("anima", anima)
 	mat_cache[k] = m
 	return m
 
@@ -119,6 +120,7 @@ func costruisci(regole: Regole, f: Font) -> void:
 	sfere_inv.clear()
 	piloni.clear()
 	basi.clear()
+	_tubi.clear()
 	luci_evid.clear()
 	shader_flusso = Shader.new()
 	shader_flusso.code = """
@@ -127,10 +129,12 @@ render_mode unshaded, cull_disabled;
 uniform vec4 colore : source_color;
 uniform float forza = 1.0;
 uniform float vivo = 1.0;
-varying float lungo;
-void vertex() { lungo = VERTEX.z; }
+uniform float anima = 1.0;
+varying float mondo;
+void vertex() { mondo = (MODEL_MATRIX * vec4(VERTEX, 1.0)).z; }
 void fragment() {
-	float p = mix(1.0, 0.55 + 0.45 * sin(lungo * 14.0 - TIME * 3.2), vivo);
+	// gli impulsi scorrono verso +z, cioè dal passato al presente
+	float p = mix(1.0, 0.5 + 0.5 * sin(mondo * 9.0 - TIME * 3.4), anima);
 	vec3 spento = vec3(dot(colore.rgb, vec3(0.3, 0.59, 0.11))) * vec3(0.55, 0.58, 0.75);
 	ALBEDO = mix(spento, colore.rgb, vivo) * p * forza * 1.35;
 }
@@ -223,7 +227,7 @@ func _piano() -> void:
 	lm.size = Vector3(24, 0.04, 0.08)
 	linea.mesh = lm
 	linea.position = Vector3(0, 0.0, 7.0)
-	linea.material_override = mat_flusso(Color("#5ff3ff"), 0.9)
+	linea.material_override = mat_flusso(Color("#5ff3ff"), 0.9, 1.0, 0.0)
 	add_child(linea)
 	# piattaforma del presente
 	var pres := MeshInstance3D.new()
@@ -310,8 +314,8 @@ func _invenzione(t: int) -> void:
 	sfere_inv.append(n)
 	for p in T.PORTE_INVENZIONI[str(t)]:
 		var a := n.position
-		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, 0.12, 0)
-		_tubo(a, b, D.TEC_COLORE[t], 0.035)
+		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, ALTEZZA / 2 + 0.17, 0)
+		_tubi.append([_tubo(a, b, D.TEC_COLORE[t], 0.035), t, int(p[0]), int(p[1]), D.TEC_COLORE[t]])
 
 func _pilone(i: int) -> void:
 	var t: int = T.INDICATORI[i][0]
@@ -331,8 +335,8 @@ func _pilone(i: int) -> void:
 	piloni.append(n)
 	_scritta(D.TEC_BREVE[t], n.position + Vector3(0, 0.02, 0.55), 22, D.TEC_COLORE[t])
 	for p in T.INDICATORI[i][2]:
-		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, 0.12, 0)
-		_tubo(n.position + Vector3(0, 0.1, 0), b, D.TEC_COLORE[t].darkened(0.3), 0.025)
+		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, ALTEZZA / 2 + 0.17, 0)
+		_tubi.append([_tubo(n.position + Vector3(0, 0.1, 0), b, D.TEC_COLORE[t], 0.03), t, int(p[0]), int(p[1]), D.TEC_COLORE[t]])
 
 func _tubo(a: Vector3, b: Vector3, col: Color, r := 0.03) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -372,9 +376,15 @@ func aggiorna(razza_vista := -1) -> void:
 	# flussi accesi solo dove arrivano da un'invenzione attiva (pieni se la tecnologia è collegata al presente)
 	var reti := []
 	var coll := []
+	_effettivi.clear()
 	for t in 7:
 		reti.append(R.raggiunti(t, true))
 		coll.append(R.collegata(t, true))
+		if coll[t]:
+			_percorsi(t, reti[t])
+	for tb in _tubi:
+		var vivo := _effettivi.has("%d_%d_%d" % [tb[1], tb[2], tb[3]])
+		tb[0].material_override = mat_flusso(tb[4], 1.15 if vivo else 0.22, 1.0 if vivo else 0.0, 1.0 if vivo else 0.0)
 	for h in T.ESAGONI.size():
 		var st: Dictionary = R.S["tess"][h]
 		var noto := razza_vista >= 0 and R.conosce(razza_vista, h) and not bool(st["su"])
@@ -409,6 +419,74 @@ func _porta(h: int, d: int, t: int) -> bool:
 				_porte[k2] = int(_porte.get(k2, 0)) | (1 << int(ind[0]))
 	return (int(_porte.get("%d_%d" % [h, d], 0)) & (1 << t)) != 0
 
+## lati che stanno davvero su un percorso da un'invenzione attiva a un indicatore del presente:
+## si tolgono i rami morti (tessere con un solo collegamento che non sono un capolinea) e si tiene
+## solo la parte unita agli indicatori. Chiavi "t_h_lato".
+var _effettivi := {}
+var _tubi := []   # collegamenti di invenzioni e indicatori: [mesh, tecnologia, esagono, lato, colore]
+func _percorsi(t: int, rete: Dictionary) -> void:
+	var adj := {}
+	for h in rete:
+		adj[h] = {}
+	for h in rete:
+		for d in 6:
+			if not R._lato_ha(h, d, t, true):
+				continue
+			var n: int = T.VICINI[h][d]
+			if n >= 0 and rete.has(n) and R._lato_ha(n, (d + 3) % 6, t, true):
+				adj[h][n] = d
+	var capolinea := {}
+	var indicatori := {}
+	var porte := []
+	if not bool(R.S["inv_orig"][t]):
+		for p in T.PORTE_INVENZIONI[str(t)]:
+			var h := int(p[0])
+			if rete.has(h) and R._lato_ha(h, int(p[1]), t, true):
+				capolinea[h] = true
+				porte.append([h, int(p[1])])
+	for h in rete:
+		if R.scoperta(h) and R.invenzione_di(h) == t and not bool(R.S["tess"][h]["inv"]):
+			capolinea[h] = true
+	for ind in T.INDICATORI:
+		if int(ind[0]) != t:
+			continue
+		for p in ind[2]:
+			var h2 := int(p[0])
+			if rete.has(h2) and R._lato_ha(h2, int(p[1]), t, true):
+				capolinea[h2] = true
+				indicatori[h2] = true
+				porte.append([h2, int(p[1])])
+	# potatura dei rami morti
+	var cambiato := true
+	while cambiato:
+		cambiato = false
+		for h in adj.keys():
+			if not capolinea.has(h) and adj[h].size() <= 1:
+				for n in adj[h]:
+					adj[n].erase(h)
+				adj.erase(h)
+				cambiato = true
+	# parte unita agli indicatori
+	var visti := {}
+	var coda := []
+	for h in indicatori:
+		if adj.has(h):
+			visti[h] = true
+			coda.append(h)
+	while not coda.is_empty():
+		var h: int = coda.pop_back()
+		for n in adj[h]:
+			if not visti.has(n):
+				visti[n] = true
+				coda.append(n)
+	for h in visti:
+		for n in adj[h]:
+			if visti.has(n):
+				_effettivi["%d_%d_%d" % [t, h, adj[h][n]]] = true
+	for p in porte:
+		if visti.has(int(p[0])):
+			_effettivi["%d_%d_%d" % [t, int(p[0]), int(p[1])]] = true
+
 ## per ogni lato (della tessera, non del tabellone) e tecnologia: 0 spento, 1 vivo, 2 vivo e collegato al presente.
 ## Un flusso è vivo se fa parte della rete che parte da un'invenzione attiva e si unisce davvero
 ## a qualcosa oltre il lato: un flusso uguale nella tessera vicina (o una tessera coperta che lo presume),
@@ -430,7 +508,7 @@ func _luce_tessera(h: int, reti: Array, coll: Array) -> Array:
 				if not unito and n >= 0:
 					unito = R._lato_ha(n, (D_ + 3) % 6, t, true)
 				if unito:
-					v = 2 if coll[t] else 1
+					v = 2 if _effettivi.has("%d_%d_%d" % [t, h, D_]) else 1
 			riga.append(v)
 		out.append(riga)
 	return out
@@ -535,7 +613,7 @@ func _scritta_figlia(padre: Node3D, testo: String, pos: Vector3, dim: int, col: 
 	padre.add_child(l)
 	return l
 
-const LUCE_FLUSSO := [0.22, 0.55, 1.0]
+const LUCE_FLUSSO := [0.22, 0.5, 1.15]
 func _raggio(g: Node3D, d: int, m: int, luce: Array = []) -> void:
 	if m == 0:
 		return
@@ -563,9 +641,10 @@ func _raggio(g: Node3D, d: int, m: int, luce: Array = []) -> void:
 		mi.position = dir * (r0 + lung / 2) + lato * float(s[0]) + Vector3(0, ALTEZZA / 2 + 0.015, 0)
 		mi.rotation.y = atan2(dir.x, dir.z)
 		var lv := 2 if luce.is_empty() else int(luce[int(s[2])])
-		# i flussi vivi si sollevano e pulsano, quelli spenti restano bassi e grigi
+		# sul percorso collegato i flussi si sollevano e pulsano dal passato al presente;
+		# uniti a un'invenzione ma senza arrivare al presente restano fermi; gli altri bassi e grigi
 		mi.position.y = ALTEZZA / 2 + (0.17 if lv > 0 else 0.05)
-		mi.material_override = mat_flusso(s[1], float(LUCE_FLUSSO[lv]), 1.0 if lv > 0 else 0.0)
+		mi.material_override = mat_flusso(s[1], float(LUCE_FLUSSO[lv]), 1.0 if lv > 0 else 0.0, 1.0 if lv == 2 else 0.0)
 		g.add_child(mi)
 
 # ------------------------------------------------------------------ pedine
