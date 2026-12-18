@@ -1381,6 +1381,7 @@ func aggiorna_camera() -> void:
 	camera.position = bersaglio + o
 	camera.look_at(bersaglio, Vector3.UP)
 
+var stretto := false   # schermo da telefono: inquadratura più vicina
 func vista(tipo: String) -> void:
 	modo_2d = tipo == "2d"
 	_applica_modo()
@@ -1391,8 +1392,8 @@ func vista(tipo: String) -> void:
 	match tipo:
 		"2d":
 			yaw = 0.0
-			dist = 33.0
-			bersaglio = Vector3(-1.8, 0, 2.4)   # spazio a sinistra per l'istogramma dei punti
+			dist = 33.0 * (0.8 if stretto else 1.0)
+			bersaglio = Vector3(0, 0, 2.4)
 		"alto":
 			yaw = 0.0
 			pitch = deg_to_rad(88)
@@ -1406,7 +1407,7 @@ func vista(tipo: String) -> void:
 		_:
 			yaw = 0.0
 			pitch = deg_to_rad(56)
-			dist = 29.0
+			dist = 29.0 if not stretto else 22.0
 			bersaglio = Vector3(0, 0, 3.2)
 	aggiorna_camera()
 

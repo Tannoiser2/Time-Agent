@@ -148,10 +148,24 @@ func _ready() -> void:
 	if par.has("prova"):
 		_prova.call_deferred(str(par["prova"]))
 
+var telefono := false     # schermo piccolo (smartphone): impaginazione compatta con il pannello a schede
+var tel_scheda := "azioni" # scheda aperta nel pannello in basso (telefono)
+var tel_chiuso := false    # pannello del telefono ridotto per vedere tutto il tavolo
+
 func _cambio_dimensioni() -> void:
 	var fin := get_window()
 	var dim := fin.size
+	# dimensioni in punti CSS: su un telefono il lato corto è sotto i 560 punti
+	var scala := maxf(1.0, DisplayServer.screen_get_scale())
+	var css := Vector2(dim) / scala
+	telefono = minf(css.x, css.y) < 560.0 or par.has("telefono")
 	var voluta := Vector2i(1000, 1500) if dim.y > dim.x * 1.05 else Vector2i(1600, 1000)
+	if telefono:
+		# larghezza logica fissa (testi leggibili), altezza secondo le proporzioni dello schermo
+		if dim.y >= dim.x:
+			voluta = Vector2i(540, int(540.0 * dim.y / maxf(1.0, dim.x)))
+		else:
+			voluta = Vector2i(int(560.0 * dim.x / maxf(1.0, dim.y)), 560)
 	if fin.content_scale_size != voluta:
 		fin.content_scale_size = voluta
 	sporco = true
@@ -1313,64 +1327,76 @@ func _schermo_nuova(w: float, h: float) -> void:
 	var y0 := (h - ph) / 2
 	var p := _pan(radice, x0, y0, pw, ph, PANNELLO, CIANO, 2, 12)
 	_lab(p, 0, 16, pw, "NUOVA PARTITA", 34, CIANO2, font_t, HORIZONTAL_ALIGNMENT_CENTER)
-	_lab(p, 30, 76, pw - 60, "Scenario", 20, ORO, font_m)
+	var stretta := pw < 700
+	var mx := 14.0 if stretta else 30.0
+	var col_sc := 2 if stretta else 4
+	_lab(p, mx, 76, pw - 2 * mx, "Scenario", 20, ORO, font_m)
 	var y := 110.0
-	var cx := 30.0
-	var bw := (pw - 60 - 3 * 12) / 4.0
+	var cx := mx
+	var bw := (pw - 2 * mx - (col_sc - 1) * 12) / col_sc
 	var i := 0
 	for k in D.ORDINE_SCENARI:
 		var sc: Dictionary = D.SCENARI[k]
 		var testo: String = sc["nome"].get_slice(":", 0)
 		if k.length() > 1:
 			testo = k + ": " + sc["nome"].get_slice(":", 1).strip_edges().replace(" (consigliato ai nuovi)", "")
-		_btn(p, cx + (i % 4) * (bw + 12), y + (i / 4) * 56, bw, 46, testo, func():
+		_btn(p, cx + (i % col_sc) * (bw + 12), y + (i / col_sc) * (56 if not stretta else 50), bw, 44, testo, func():
 			scenario = k
 			_adatta_posti()
-			sporco = true, BTN_AZIONE if scenario == k else PANNELLO2, 17)
+			sporco = true, BTN_AZIONE if scenario == k else PANNELLO2, 17 if not stretta else 14)
 		i += 1
-	y += 120
-	_rtl(p, 30, y, pw - 60, 30, "[color=#ffd36b]%s[/color]" % D.SCENARI[scenario]["nome"], 19)
-	y += 44
-	_lab(p, 30, y, 300, "Giocatori", 20, ORO, font_m)
+	y += 120 if not stretta else 50 * ceil(i / 2.0) + 4
+	_rtl(p, mx, y, pw - 2 * mx, 30, "[color=#ffd36b]%s[/color]" % D.SCENARI[scenario]["nome"], 19 if not stretta else 15)
+	y += 44 if not stretta else 32
+	_lab(p, mx, y, 300, "Giocatori", 20, ORO, font_m)
 	y += 34
 	var righe: int = posti_cfg.size()
-	var rh := minf(62.0, (ph - y - 150) / maxf(1, righe))
+	var rh := minf(62.0, (ph - y - (150 if not stretta else 160)) / maxf(1, righe))
 	for j in righe:
 		var pc: Dictionary = posti_cfg[j]
 		var razze: Array = D.SCENARI[scenario]["giocatori"][j]
-		var rx := 30.0
+		var rx := mx
 		for rr in razze:
 			var t := _img(p, rx, y + 4, rh - 8, rh - 8, "res://assets/img/ritratto_%s.webp" % D.RAZZE[rr])
 			rx += rh - 2
-		_lab(p, rx + 8, y + (rh - 26) / 2, 330, _nome_posto(j), 20, D.COLORE[razze[0]].lightened(0.2), font_m)
+		_lab(p, rx + 6, y + (rh - 26) / 2, (330 if not stretta else pw * 0.42 - rx), _nome_posto(j), 20 if not stretta else 15, D.COLORE[razze[0]].lightened(0.2), font_m)
 		var ne := LineEdit.new()
 		ne.text = pc["nome"]
-		ne.placeholder_text = "nome (facoltativo)"
+		ne.placeholder_text = "nome (facoltativo)" if not stretta else "nome"
 		ne.max_length = 14
 		ne.position = Vector2(pw * 0.42, y + 6)
-		ne.size = Vector2(pw * 0.22, rh - 14)
+		ne.size = Vector2(pw * (0.22 if not stretta else 0.25), rh - 14)
 		ne.add_theme_font_size_override("font_size", 18)
 		var jj := j
 		ne.text_changed.connect(func(t): posti_cfg[jj]["nome"] = t)
 		p.add_child(ne)
-		var tb := pw * 0.3
-		_btn(p, pw - 30 - tb, y + 6, tb, rh - 14, _nome_tipo(pc["tipo"]), func():
+		var tb := pw * (0.3 if not stretta else 0.3)
+		_btn(p, pw - mx - tb, y + 6, tb, rh - 14, _nome_tipo(pc["tipo"]) if not stretta else {"umano": "Tu", "ia": "Computer", "casa": "Online"}.get(pc["tipo"], ""), func():
 			var ordine := ["umano", "ia", "casa"]
 			posti_cfg[jj]["tipo"] = ordine[(ordine.find(posti_cfg[jj]["tipo"]) + 1) % 3]
 			sporco = true, BTN_AZIONE if pc["tipo"] == "umano" else (BTN_FINE if pc["tipo"] == "casa" else PANNELLO2), 17)
 		y += rh
 	var vel: String = ["lenta", "normale", "veloce"][[0.5, 1.0, 2.0].find(velocita)]
-	_btn(p, 30, ph - 76, 220, 56, "Indietro", func():
-		schermo = "menu"
-		sporco = true, PANNELLO2, 20)
-	_btn(p, 270, ph - 76, 300, 56, "Computer: velocità " + vel, func():
+	if stretta:
+		var b3 := (pw - 2 * mx - 10) / 2.0
+		_btn(p, mx, ph - 136, b3, 50, "Indietro", func():
+			schermo = "menu"
+			sporco = true, PANNELLO2, 16)
+		_btn(p, mx + b3 + 10, ph - 136, b3, 50, "Velocità: " + vel, func():
+			velocita = {0.5: 1.0, 1.0: 2.0, 2.0: 0.5}[velocita]
+			sporco = true, PANNELLO2, 15)
+	else:
+		_btn(p, 30, ph - 76, 220, 56, "Indietro", func():
+			schermo = "menu"
+			sporco = true, PANNELLO2, 20)
+	_btn(p, 270 if not stretta else -9999, ph - 76, 300, 56, "Computer: velocità " + vel, func():
 		velocita = {0.5: 1.0, 1.0: 2.0, 2.0: 0.5}[velocita]
 		sporco = true, PANNELLO2, 17)
 	var online := false
 	for q in posti_cfg:
 		if q["tipo"] == "casa":
 			online = true
-	_btn(p, pw - 330, ph - 76, 300, 56, "Crea la stanza online" if online else "Inizia la partita", func():
+	_btn(p, (pw - 330) if not stretta else mx, ph - 76, 300 if not stretta else pw - 2 * mx, 56, "Crea la stanza online" if online else "Inizia la partita", func():
 		if online:
 			_crea_stanza()
 		else:
@@ -1388,7 +1414,7 @@ func _sala(w: float, h: float) -> void:
 		_rtl(p, 30, y, pw - 60, 60, "Il gioco online funziona nella versione web (nel browser).", 19)
 	else:
 		_rtl(p, 30, y, pw - 60, 60, "Manda questo link agli altri giocatori: [b]%s[/b]" % rete.url_casa, 19)
-		_btn(p, pw - 250, y + 56, 220, 44, "Copia il link", func():
+		_btn(p, pw - (250 if pw >= 700 else 180), y + 56, 220 if pw >= 700 else 166, 44, "Copia il link", func():
 			rete.copia(rete.url_casa)
 			_banner("Link copiato."), PANNELLO2, 18)
 	y += 120
@@ -1407,10 +1433,10 @@ func _sala(w: float, h: float) -> void:
 	for i in posti_cfg.size():
 		if posti_cfg[i]["tipo"] == "casa" and not stanza_posti.has(i):
 			pronti = false
-	_btn(p, 30, ph - 76, 220, 56, "Annulla", func():
+	_btn(p, 30 if pw >= 700 else 14, ph - 76, 220 if pw >= 700 else (pw - 38) * 0.35, 56, "Annulla", func():
 		schermo = "nuova"
 		sporco = true, PANNELLO2, 20)
-	_btn(p, pw - 400, ph - 76, 370, 56, "Inizia la partita" if pronti else "Inizia (posti liberi al computer)", func():
+	_btn(p, (pw - 400) if pw >= 700 else 14 + (pw - 38) * 0.35 + 10, ph - 76, 370 if pw >= 700 else (pw - 38) * 0.65, 56, ("Inizia la partita" if pronti else "Inizia (posti liberi al computer)") if pw >= 700 else ("Inizia" if pronti else "Inizia col computer"), func():
 		for i in posti_cfg.size():
 			if posti_cfg[i]["tipo"] == "casa" and not stanza_posti.has(i):
 				posti_cfg[i]["tipo"] = "ia"
@@ -1448,11 +1474,11 @@ func _entra(w: float, h: float) -> void:
 	elif ospite_stato != "":
 		msg = "[color=#ff8a9a]%s[/color]" % ospite_stato
 	_rtl(p, 40, 240, pw - 80, 80, msg, 18, GRIGIO)
-	_btn(p, 40, ph - 90, 200, 56, "Indietro", func():
+	_btn(p, 40 if pw >= 600 else 14, ph - 90, 200 if pw >= 600 else (pw - 38) / 2, 56, "Indietro", func():
 		schermo = "menu"
 		ospite = false
 		sporco = true, PANNELLO2, 20)
-	_btn(p, pw - 280, ph - 90, 240, 56, "Entra", func():
+	_btn(p, (pw - 280) if pw >= 600 else 14 + (pw - 38) / 2 + 10, ph - 90, 240 if pw >= 600 else (pw - 38) / 2, 56, "Entra", func():
 		if ospite_nome.strip_edges() == "" or ospite_codice.length() != 4:
 			ospite_stato = "Servono il nome e il codice di 4 lettere."
 			sporco = true
@@ -1466,6 +1492,13 @@ func _entra(w: float, h: float) -> void:
 # ---------------------------------------------------------------- il tavolo
 
 func _partita(w: float, h: float) -> void:
+	if telefono:
+		_partita_telefono(w, h)
+		return
+	_area_tavolo(0, 0, 0, 0)
+	if tavolo.stretto:
+		tavolo.stretto = false
+		tavolo.vista("2d" if tavolo.modo_2d else "normale")
 	var verticale := h > w
 	var sx := 400.0 if not verticale else w
 	var dx := 380.0 if not verticale else w
@@ -1508,6 +1541,139 @@ func _partita(w: float, h: float) -> void:
 	_tecnologie(radice, sx + 10, alto + 8, w - sx - dx - 20)
 	_diario(radice, 0, h - basso, w, basso)
 	_guida(sx + 10, h - basso - 226, w - sx - dx - 20)
+
+## il 3D occupa solo la parte di schermo lasciata libera dai pannelli (margini in unità logiche)
+func _area_tavolo(sopra: float, sotto: float, sinistra: float, destra: float) -> void:
+	contenitore.set_anchors_preset(Control.PRESET_FULL_RECT)
+	contenitore.offset_top = sopra
+	contenitore.offset_bottom = -sotto
+	contenitore.offset_left = sinistra
+	contenitore.offset_right = -destra
+
+var tel_ultima_decisione := ""
+## smartphone: barra in alto, tecnologie compatte, tavolo, pannello a schede (in basso o a destra)
+func _partita_telefono(w: float, h: float) -> void:
+	if not tavolo.stretto:
+		tavolo.stretto = true
+		tavolo.vista("2d" if tavolo.modo_2d else "normale")
+	var verticale := h >= w
+	var alto := 74.0
+	var top := _pan(radice, 0, 0, w, alto, Color(0.03, 0.04, 0.12, 0.96), CIANO.darkened(0.4), 0, 0)
+	_lab(top, 10, 6, 220, "TIME AGENT", 20, CIANO2, font_t)
+	_btn(top, w - 92, 6, 84, 34, "Menu", func():
+		overlay = "menu"
+		sporco = true, PANNELLO2, 15)
+	_lab(top, 10, 44, w - 20, _testo_fase(), 15, ORO, font_m)
+	if not replay.is_empty():
+		_area_tavolo(alto, 0, 0, 0)
+		var rp := _pan(radice, 10, alto + 8, w - 20, 56, PANNELLO, ORO, 2, 10)
+		lab_replay = _lab(rp, 12, 16, w - 170, "Replay: azione %d di %d" % [int(replay["i"]), replay["azioni"].size()], 16, ORO, font_m)
+		_btn(rp, w - 146, 8, 116, 40, "Esci", _chiudi_replay, BTN_FINE, 16)
+		return
+	# quando tocca a te, il pannello si apre sulle azioni
+	var cd := R.chi_decide()
+	var chiave := "%s_%s_%s" % [R.S["turno"], cd[0], cd[1]]
+	if _io_decido() and chiave != tel_ultima_decisione and not par.has("tab"):
+		tel_ultima_decisione = chiave
+		tel_scheda = "azioni"
+		tel_chiuso = false
+	if not duelli.is_empty():
+		tel_chiuso = false
+	var schede := [["azioni", "Azioni"], ["razze", "Razze"], ["punti", "Punti"], ["diario", "Diario"], ["altro", "Altro"]]
+	var tab_h := 46.0
+	var px: float
+	var py: float
+	var pw: float
+	var ph: float
+	if verticale:
+		var sh := 0.0 if tel_chiuso else floorf(h * 0.46)
+		pw = w
+		px = 0
+		py = h - sh - tab_h
+		ph = sh
+		_tecnologie_compatte(radice, 6, alto + 4, w - 12)
+		_area_tavolo(alto + 48, sh + tab_h, 0, 0)
+	else:
+		pw = 0.0 if tel_chiuso else floorf(w * 0.42)
+		px = w - pw
+		py = alto
+		ph = h - alto - tab_h
+		_tecnologie_compatte(radice, 6, alto + 4, w - pw - 12)
+		_area_tavolo(alto + 48, 0, 0, pw)
+	# barra delle schede
+	var tx := px if not verticale else 0.0
+	var tw := (pw if not verticale else w)
+	if not verticale and tel_chiuso:
+		tx = w - 330
+		tw = 330
+	var barra := _pan(radice, tx, (py + ph) if not verticale else py, tw, tab_h, Color(0.03, 0.04, 0.12, 0.98), CIANO.darkened(0.4), 0, 0)
+	var bwid := tw / schede.size()
+	for i in schede.size():
+		var k: String = schede[i][0]
+		var attiva := k == tel_scheda and not tel_chiuso
+		var etichetta: String = schede[i][1]
+		if k == "azioni" and _io_decido() and tel_scheda != "azioni":
+			etichetta = "Tocca a te"
+		_btn(barra, i * bwid + 3, 4, bwid - 6, tab_h - 8, etichetta, func():
+			if tel_scheda == k:
+				tel_chiuso = not tel_chiuso
+			else:
+				tel_scheda = k
+				tel_chiuso = false
+			sporco = true, BTN_AZIONE if attiva else (BTN_FINE if etichetta == "Tocca a te" else PANNELLO2), 14 if bwid > 90 else 12)
+	if tel_chiuso:
+		return
+	var cy := py + (tab_h if verticale else 0.0)
+	match tel_scheda:
+		"azioni":
+			_pannello_destro(radice, px, cy, pw, ph)
+			if not duelli.is_empty():
+				_scheda_duello(px + 6, cy + 6, pw - 12)
+		"razze":
+			_pannello_razze(radice, px, cy, pw, ph, true)
+		"punti":
+			_istogramma(px + 6, cy + 6, pw - 12, ph - 12)
+		"diario":
+			var dp := _pan(radice, px, cy, pw, ph, Color(0.03, 0.04, 0.12, 0.96), CIANO.darkened(0.5), 0, 0)
+			var righe: Array = R.S["diario"]
+			var quante := int((ph - 70) / 22.0)
+			var testo := ""
+			for l in righe.slice(maxi(0, righe.size() - quante)):
+				testo += str(l) + "\n"
+			_rtl(dp, 12, 8, pw - 24, ph - 60, testo.strip_edges(), 15, GRIGIO)
+			if dadi_ultimi != "":
+				_rtl(dp, 12, ph - 52, pw - 24, 48, "[color=#ffd36b]%s[/color]" % dadi_ultimi, 14)
+		"altro":
+			var ap := _pan(radice, px, cy, pw, ph, PANNELLO, CIANO.darkened(0.5), 0, 0)
+			var yy := 12.0
+			for b in [["Vista 3D" if tavolo.modo_2d else "Vista 2D", func():
+					tavolo.vista("normale" if tavolo.modo_2d else "2d")
+					sporco = true], ["Eventi in moto" if tavolo.gettoni_fermi else "Eventi fermi", func():
+					tavolo.gettoni_fermi = not tavolo.gettoni_fermi
+					sporco = true], ["Consiglio", _consiglio], ["Regolamento", func():
+					overlay = "regole"
+					sporco = true]]:
+				_btn(ap, 12, yy, pw - 24, 48, b[0], b[1], PANNELLO2, 17)
+				yy += 56
+	if verticale:
+		_guida(6, py - 232, w - 12)
+	else:
+		_guida(6, h - 232, w - pw - 12)
+
+## tecnologie in piccolo per il telefono: esagono colorato e nome corto
+func _tecnologie_compatte(padre: Control, x: float, y: float, w: float) -> void:
+	var st := R.stato_attuale()
+	var bw := w / 7.0
+	for t in 7:
+		var on := bool(st["t%d" % t])
+		var presunta := on and not R.collegata(t, false)
+		var col: Color = D.TEC_COLORE[t] if (on and not presunta) else (D.TEC_COLORE[t].darkened(0.55) if on else Color("#3a3f5a"))
+		var c := _pan(padre, x + (6 - t) * bw + 2, y, bw - 4, 40, Color(0.03, 0.04, 0.12, 0.9), col, 2, 6)
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_esa(c, 4, 9, 20, col, on and not presunta)
+		var nome: String = D.TEC_BREVE[t]
+		_lab(c, 26, 3, bw - 30, nome.left(6), 12, TESTO if on else GRIGIO, font_m)
+		_lab(c, 26, 20, bw - 30, ("pres." if presunta else "ok") if on else "off", 11, (Color("#ffd36b") if presunta else VERDE) if on else ROSSO)
 
 func _testo_fase() -> String:
 	if R == null:
@@ -1554,7 +1720,7 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 	var n := ordine.size()
 	var att := R.razza_attiva()
 	var deci := int(R.chi_decide()[0])
-	var colonne := 3 if orizzontale else 1
+	var colonne := (3 if w >= 700 else 2) if orizzontale else 1
 	var file := int(ceil(float(n) / colonne))
 	# pannello a sinistra: a destra delle schede, per tutta l'altezza, l'istogramma dei punti vittoria
 	var hist_w := 0.0 if orizzontale else 104.0
@@ -1573,10 +1739,11 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 		var fascia := _pan(c, 0, 0, cw - 4, 30, D.COLORE[r].darkened(0.55), D.COLORE[r].darkened(0.2), 0, 8)
 		fascia.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var posto := ("%d° " % (i + 1)) if not R.S["ordine"].is_empty() else ""
-		_lab(fascia, 8, 2, cw * 0.5, posto + D.NOME_RAZZA[r], 19, D.COLORE[r].lightened(0.45), font_m)
+		_lab(fascia, 8, 2 if cw >= 300 else 5, cw * 0.5, posto + D.NOME_RAZZA[r], 19 if cw >= 300 else 15, D.COLORE[r].lightened(0.45), font_m)
 		# i PV stanno nell'istogramma; qui crediti e punti risorsa
-		var pv_txt := ("[color=#ffd36b]PV [b]%d[/b][/color]   " % R.pv(r)) if orizzontale else ""
-		_rtl(fascia, cw * 0.36, 3, cw * 0.64 - 14, 26, "[right]%s[color=#ffd36b]Crediti [b]%d[/b][/color]   [color=#7fe0ff]RP [b]%d[/b][/color][/right]" % [pv_txt, int(R.S["cr"][r]), R.rp(r)], 18)
+		var pv_txt := ("[color=#ffd36b]PV [b]%d[/b][/color]  " % R.pv(r)) if orizzontale else ""
+		var stretta_f := cw < 300
+		_rtl(fascia, cw * (0.3 if stretta_f else 0.36), 4 if stretta_f else 3, cw * (0.7 if stretta_f else 0.64) - 14, 26, "[right]%s[color=#ffd36b]%s [b]%d[/b][/color]  [color=#7fe0ff]RP [b]%d[/b][/color][/right]" % [pv_txt, "Cr" if stretta_f else "Crediti", int(R.S["cr"][r]), R.rp(r)], 15 if stretta_f else 18)
 		var lato := minf(ch - 36, 62.0)
 		_img(c, 6, 33, lato * 0.8, ch - 37, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
 		var tx := lato * 0.8 + 14
@@ -1589,9 +1756,10 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 					nel_p += 1
 				else:
 					nel_pas += 1
-		_lab(c, tx, 34, tw, "Macchine del tempo libere: %d su %d" % [R.tm_libere(r), int(R.S["tm"][r])], 13, ORO)
+		var corto := tw < 230
+		_lab(c, tx, 34, tw, ("Macchine libere %d/%d" if corto else "Macchine del tempo libere: %d su %d") % [R.tm_libere(r), int(R.S["tm"][r])], 13, ORO)
 		if ch > 70:
-			_lab(c, tx, 53, tw, "Operativi: %d alla base, %d nel passato" % [nel_p, nel_pas], 13, TESTO)
+			_lab(c, tx, 53, tw, ("Base %d · passato %d" if corto else "Operativi: %d alla base, %d nel passato") % [nel_p, nel_pas], 13, TESTO)
 		var gi: Dictionary = R.S["gioc"][R.giocatore_di(r)]
 		if ch > 92:
 			_lab(c, tx, 72, tw, ("%s, " % gi["nome"] if str(gi["nome"]) != "" else "") + {"umano": "umano", "ia": "computer", "casa": "online"}.get(gi["tipo"], ""), 13, GRIGIO)
@@ -2189,10 +2357,10 @@ func _overlay(w: float, h: float) -> void:
 					R = null
 					ospite = false
 					sporco = true]]:
-				_btn(p, 30, y, 500, 58, v[0], v[1], PANNELLO2, 19)
+				_btn(p, 20, y, p.size.x - 40, 58, v[0], v[1], PANNELLO2, 19 if p.size.x > 480 else 15)
 				y += 72
 			var vel: String = ["lenta", "normale", "veloce"][[0.5, 1.0, 2.0].find(velocita)]
-			_btn(p, 30, y, 500, 58, "Velocità del computer: " + vel, func():
+			_btn(p, 20, y, p.size.x - 40, 58, "Velocità del computer: " + vel, func():
 				velocita = {0.5: 1.0, 1.0: 2.0, 2.0: 0.5}[velocita]
 				sporco = true, PANNELLO2, 19)
 		"tutorial":
@@ -2238,21 +2406,28 @@ func _scheda(w: float, h: float) -> void:
 		storia = Testi.TEC_TESTO[t]
 		for r in 6:
 			righe.append([r, -int(D.TEC_PV[t][r]), -int(D.TEC_RP[t][r])])
-	_lab(p, 30, y, pw - 60, sotto, 16, col, font_m)
+	if pw < 700:
+		_rtl(p, 12, y, pw - 24, 44, "[color=#%s]%s[/color]" % [col.to_html(false), sotto], 13)
+		y += 18
+	else:
+		_lab(p, 30, y, pw - 60, sotto, 16, col, font_m)
 	y += 30
 	_lab(p, 30, y, pw - 60, "Se %s:" % ("viene invertito" if ev != "" else "si scollega"), 16, GRIGIO)
 	y += 26
-	var cw := (pw - 60) / 6.0
+	var stretta := pw < 700
+	var colr := 3 if stretta else 6
+	var mx := 12.0 if stretta else 30.0
+	var cw := (pw - 2 * mx) / colr
 	for i in 6:
 		var rr: int = righe[i][0]
-		var c := _pan(p, 30 + i * cw, y, cw - 8, 92, Color(0.05, 0.07, 0.18, 0.95), D.COLORE[rr].darkened(0.3), 1, 8)
+		var c := _pan(p, mx + (i % colr) * cw, y + (i / colr) * 98, cw - 6, 92, Color(0.05, 0.07, 0.18, 0.95), D.COLORE[rr].darkened(0.3), 1, 8)
 		_img(c, 6, 6, 50, 80, "res://assets/img/ritratto_%s.webp" % D.RAZZE[rr])
 		_lab(c, 60, 4, cw - 70, D.NOME_RAZZA[rr], 15, D.COLORE[rr].lightened(0.2), font_m)
 		var dp: int = righe[i][1]
 		var dr: int = righe[i][2]
 		_lab(c, 60, 30, cw - 70, "PV %+d" % dp if dp != 0 else "PV =", 17, VERDE if dp > 0 else (ROSSO if dp < 0 else GRIGIO), font_m)
 		_lab(c, 60, 56, cw - 70, "RP %+d" % dr if dr != 0 else "RP =", 17, VERDE if dr > 0 else (ROSSO if dr < 0 else GRIGIO), font_m)
-	y += 104
+	y += 104 if not stretta else 200
 	if t >= 0 and R != null and not R.S.is_empty():
 		var on := R.collegata(t, true)
 		var vero := R.collegata(t, false)
@@ -2260,7 +2435,7 @@ func _scheda(w: float, h: float) -> void:
 		storia = "Stato attuale: " + stato + " Sul tabellone i suoi flussi accesi sono quelli raggiunti dall'invenzione; quelli spenti non portano da nessuna parte.\n\n[i]" + storia + "[/i]"
 	else:
 		storia = "[i]%s[/i]" % storia
-	_rtl(p, 30, y, pw - 60, ph - y - 80, storia, 17)
+	_rtl(p, mx, y, pw - 2 * mx, ph - y - 80, storia, 17 if not stretta else 14)
 	_btn(p, (pw - 220) / 2, ph - 66, 220, 50, "Chiudi", func():
 		overlay = ""
 		sporco = true, PANNELLO2, 19)
@@ -2275,37 +2450,47 @@ func _passa(w: float, h: float) -> void:
 		sporco = true, BTN_AZIONE, 20)
 
 func _fine(w: float, h: float) -> void:
-	var p := _finestra(w, h, 900, 640, "LA STORIA SI È FERMATA")
-	_rtl(p, 30, 70, 840, 70, "Il Viaggio nel Tempo è scollegato: nessuno può più cambiare il passato. Si girano tutte le tessere, si calcolano i collegamenti veri delle tecnologie e si contano i punti vittoria.", 17, GRIGIO)
+	var p := _finestra(w, h, 900, 640 if w >= 700 else h - 20, "LA STORIA SI È FERMATA" if w >= 700 else "FINE")
+	var pw := p.size.x
+	var ph := p.size.y
+	var st := pw < 700
+	_rtl(p, 20 if st else 30, 70, pw - (40 if st else 60), 110 if st else 70, "Il Viaggio nel Tempo è scollegato: nessuno può più cambiare il passato. Si girano tutte le tessere, si calcolano i collegamenti veri delle tecnologie e si contano i punti vittoria.", 17, GRIGIO)
 	var cl := []
 	for g in R.S["gioc"].size():
 		cl.append([R.pv_giocatore(g), g])
 	cl.sort()
 	cl.reverse()
-	var y := 140.0
-	var rh := minf(74.0, 410.0 / maxf(1, cl.size()))
+	var y := 140.0 if not st else 190.0
+	var rh := minf(74.0, (ph - y - (90 if not st else 220)) / maxf(1, cl.size()))
 	for c in cl:
 		var g: int = c[1]
 		var vince: bool = R.S["vinc"].has(g)
 		var gi: Dictionary = R.S["gioc"][g]
-		var x := 40.0
+		var x := 40.0 if not st else 16.0
 		for r in gi["razze"]:
 			_img(p, x, y, rh - 8, rh - 8, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
 			x += rh - 4
-		_lab(p, x + 10, y + (rh - 36) / 2, 520, R.nome_giocatore(g) + ("   VINCE" if vince else ""), 21, D.COLORE[int(gi["razze"][0])].lightened(0.2), font_m)
-		_lab(p, 700, y + (rh - 40) / 2, 160, "%d PV" % c[0], 26, ORO if vince else TESTO, font_t, HORIZONTAL_ALIGNMENT_RIGHT)
+		_lab(p, x + 10, y + (rh - 36) / 2, pw - x - 140, R.nome_giocatore(g) + ("   VINCE" if vince else ""), 21 if not st else 16, D.COLORE[int(gi["razze"][0])].lightened(0.2), font_m)
+		_lab(p, pw - 200, y + (rh - 40) / 2, 160 if not st else 184, "%d PV" % c[0], 26 if not st else 20, ORO if vince else TESTO, font_t, HORIZONTAL_ALIGNMENT_RIGHT)
 		y += rh
-	_btn(p, 40, 570, 260, 52, "Replay della partita", _avvia_replay, BTN_AZIONE, 18)
-	_btn(p, 320, 570, 260, 52, "Guarda il tavolo", func():
+	var bw := 260.0 if not st else pw - 32
+	var bxs := [40.0, 320.0, 600.0] if not st else [16.0, 16.0, 16.0]
+	var bys := [570.0, 570.0, 570.0] if not st else [ph - 196, ph - 136, ph - 76]
+	_btn(p, bxs[0], bys[0], bw, 52, "Replay della partita", _avvia_replay, BTN_AZIONE, 18)
+	_btn(p, bxs[1], bys[1], bw, 52, "Guarda il tavolo", func():
 		overlay = ""
 		sporco = true, PANNELLO2, 18)
-	_btn(p, 600, 570, 260, 52, "Menu principale", func():
+	_btn(p, bxs[2], bys[2], bw, 52, "Menu principale", func():
 		overlay = ""
 		schermo = "menu"
 		sporco = true, BTN_FINE, 18)
 
 ## regolamento a pagine (niente barre di scorrimento): capitoli a sinistra, testo a destra
+var regole_indice := false   # telefono: elenco dei capitoli al posto del testo
 func _regole(w: float, h: float) -> void:
+	if w < 700:
+		_regole_strette(w, h)
+		return
 	var p := _finestra(w, h, 1500, 940, "REGOLAMENTO")
 	var pw := p.size.x
 	var ph := p.size.y
@@ -2341,6 +2526,52 @@ func _regole(w: float, h: float) -> void:
 		overlay = ""
 		sporco = true, BTN_FINE, 17)
 
+## regolamento su schermo stretto: indice oppure testo del capitolo a tutta larghezza
+func _regole_strette(w: float, h: float) -> void:
+	var p := _finestra(w, h, w, h, "REGOLAMENTO")
+	var pw := p.size.x
+	var ph := p.size.y
+	var cap: Array = Testi.CAPITOLI
+	if regole_indice:
+		var y := 64.0
+		var bh := minf(52.0, (ph - 140) / cap.size())
+		for i in cap.size():
+			var ii := i
+			_btn(p, 14, y, pw - 28, bh - 6, cap[i][0], func():
+				capitolo = ii
+				pagina_regole = 0
+				regole_indice = false
+				sporco = true, BTN_AZIONE if i == capitolo else PANNELLO2, 15)
+			y += bh
+		_btn(p, pw - 150, ph - 62, 136, 46, "Chiudi", func():
+			overlay = ""
+			sporco = true, BTN_FINE, 16)
+		return
+	var pagine := _pagine(cap[capitolo][1], int((pw - 28) / 8.6), int((ph - 200) / 23.0))
+	pagina_regole = clampi(pagina_regole, 0, pagine.size() - 1)
+	_btn(p, 14, 58, pw - 28, 40, cap[capitolo][0] + "  (indice)", func():
+		regole_indice = true
+		sporco = true, PANNELLO2, 15)
+	_rtl(p, 14, 108, pw - 28, ph - 180, pagine[pagina_regole], 15)
+	var bw := (pw - 28 - 16) / 3.0
+	_btn(p, 14, ph - 62, bw, 46, "Indietro", func():
+		if pagina_regole > 0:
+			pagina_regole -= 1
+		elif capitolo > 0:
+			capitolo -= 1
+			pagina_regole = 999
+		sporco = true, PANNELLO2, 15, pagina_regole > 0 or capitolo > 0)
+	_btn(p, 14 + bw + 8, ph - 62, bw, 46, "Avanti", func():
+		if pagina_regole < pagine.size() - 1:
+			pagina_regole += 1
+		elif capitolo < cap.size() - 1:
+			capitolo += 1
+			pagina_regole = 0
+		sporco = true, PANNELLO2, 15, pagina_regole < pagine.size() - 1 or capitolo < cap.size() - 1)
+	_btn(p, 14 + 2 * (bw + 8), ph - 62, bw, 46, "Chiudi", func():
+		overlay = ""
+		sporco = true, BTN_FINE, 15)
+
 ## divide un testo in pagine che stanno nel riquadro (stima con caratteri per riga e righe per pagina)
 func _pagine(testo: String, car_riga: int, righe: int) -> Array:
 	var pag := []
@@ -2366,14 +2597,16 @@ func _intro_tutorial(w: float, h: float) -> void:
 	var pw := p.size.x
 	var ph := p.size.y
 	var imm := ["res://assets/img/carta_zytal.webp", "res://assets/img/fascia_tempo.webp", "res://assets/img/tec_3.webp", "res://assets/img/ev_zb_war1.webp"]
-	var ih := minf(340.0, ph * 0.38)
-	_img(p, 40, 66, pw - 80, ih, imm[tut_intro % imm.size()], tut_intro != 0)
-	_rtl(p, 40, 80 + ih, pw - 80, ph - ih - 170, pagine[tut_intro][1], 18)
-	_btn(p, 40, ph - 76, 200, 54, "Indietro", func():
+	var st := pw < 700
+	var mx := 40.0 if not st else 14.0
+	var ih := minf(340.0, ph * (0.38 if not st else 0.22))
+	_img(p, mx, 66, pw - 2 * mx, ih, imm[tut_intro % imm.size()], tut_intro != 0)
+	_rtl(p, mx, 80 + ih, pw - 2 * mx, ph - ih - 170, pagine[tut_intro][1], 18 if not st else 14)
+	_btn(p, mx, ph - 76, 200 if not st else 130, 54, "Indietro", func():
 		tut_intro = maxi(0, tut_intro - 1)
 		sporco = true, PANNELLO2, 18, tut_intro > 0)
 	_lab(p, 0, ph - 64, pw, "%d / %d" % [tut_intro + 1, pagine.size()], 18, GRIGIO, font_b, HORIZONTAL_ALIGNMENT_CENTER)
-	_btn(p, pw - 280, ph - 76, 240, 54, "Avanti" if tut_intro < pagine.size() - 1 else "Gioca!", func():
+	_btn(p, pw - (280 if not st else 144), ph - 76, 240 if not st else 130, 54, "Avanti" if tut_intro < pagine.size() - 1 else "Gioca!", func():
 		tut_intro += 1
 		if tut_intro >= pagine.size():
 			tut_intro = -1
@@ -2388,6 +2621,13 @@ func _prova(tipo: String) -> void:
 			pass
 		"nuova":
 			schermo = "nuova"
+			sporco = true
+		"entra":
+			schermo = "entra"
+			ospite_codice = "ABCD"
+			sporco = true
+		"sala":
+			schermo = "sala"
 			sporco = true
 		"regole":
 			overlay = "regole"
@@ -2462,6 +2702,13 @@ func _prova(tipo: String) -> void:
 		tavolo.dist = float(c[2])
 		tavolo.pitch = deg_to_rad(float(c[3]))
 		tavolo.aggiorna_camera()
+	if par.has("tab"):
+		tel_scheda = str(par["tab"])
+		tel_ultima_decisione = "x"
+		sporco = true
+	if par.has("ov"):
+		overlay = str(par["ov"])
+		sporco = true
 	if par.has("foto"):
 		for i in int(par.get("attesa", "40")):
 			await get_tree().process_frame

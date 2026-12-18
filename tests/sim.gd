@@ -12,7 +12,7 @@ func _init() -> void:
 		var gioc := []
 		for i in Dati.SCENARI[sc]["giocatori"].size():
 			gioc.append({"nome": "", "tipo": "ia"})
-		R.nuova(sc, gioc, 1000 + p)
+		R.nuova(sc, gioc, int(OS.get_environment("SEME") if OS.get_environment("SEME") != "" else "1000") + p)
 		var ia := IA.new(R)
 		var passi := 0
 		var t0 := Time.get_ticks_msec()
