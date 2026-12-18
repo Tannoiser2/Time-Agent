@@ -1065,6 +1065,12 @@ func _pan(padre: Control, x: float, y: float, w: float, h: float, sf: Color, bor
 	padre.add_child(p)
 	return p
 
+## dimensione del carattere che fa stare il testo nella larghezza data (titoli più lunghi nei temi)
+func _dim_adatta(testo: String, f: Font, dim: int, w: float) -> int:
+	while dim > 10 and f.get_string_size(testo, HORIZONTAL_ALIGNMENT_LEFT, -1, dim).x > w:
+		dim -= 1
+	return dim
+
 func _lab(padre: Control, x: float, y: float, w: float, testo: String, dim := 19, col := TESTO, f: Font = null, allinea := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new()
 	l.text = testo
@@ -1327,7 +1333,7 @@ func _menu(w: float, h: float) -> void:
 	_sfondo(w, h)
 	var pw := minf(620.0, w - 40)
 	var x0 := (w - pw) / 2
-	_lab(radice, 0, h * 0.08, w, "TIME AGENT", 86 if w > 1100 else 60, CIANO2, font_t, HORIZONTAL_ALIGNMENT_CENTER)
+	_lab(radice, 0, h * 0.08, w, "TIME AGENT", _dim_adatta("TIME AGENT", font_t, 86 if w > 1100 else 60, w - 40), CIANO2, font_t, HORIZONTAL_ALIGNMENT_CENTER)
 	_lab(radice, 0, h * 0.08 + 112, w, "REBORN  ·  riscrivi la storia della galassia", 24, ORO, font_m, HORIZONTAL_ALIGNMENT_CENTER)
 	var y := h * 0.32
 	var voci := [
@@ -1541,7 +1547,7 @@ func _partita(w: float, h: float) -> void:
 	var basso := 96.0
 	# barra in alto
 	var top := _pan(radice, 0, 0, w, alto, Color(0.03, 0.04, 0.12, 0.94), CIANO.darkened(0.4), 0, 0)
-	_lab(top, 14, 12, 260, "TIME AGENT", 26, CIANO2, font_t)
+	_lab(top, 14, 12, 260, "TIME AGENT", _dim_adatta("TIME AGENT", font_t, 26, 250), CIANO2, font_t)
 	var fase_testo := _testo_fase()
 	if not verticale:
 		_lab(top, 260, 15, w - 260 - 582, fase_testo, 19, ORO, font_m)
@@ -1594,7 +1600,7 @@ func _partita_telefono(w: float, h: float) -> void:
 	var verticale := h >= w
 	var alto := 74.0
 	var top := _pan(radice, 0, 0, w, alto, Color(0.03, 0.04, 0.12, 0.96), CIANO.darkened(0.4), 0, 0)
-	_lab(top, 10, 6, 220, "TIME AGENT", 20, CIANO2, font_t)
+	_lab(top, 10, 6, 220, "TIME AGENT", _dim_adatta("TIME AGENT", font_t, 20, 210), CIANO2, font_t)
 	_btn(top, w - 92, 6, 84, 34, "Menu", func():
 		overlay = "menu"
 		sporco = true, PANNELLO2, 15)
