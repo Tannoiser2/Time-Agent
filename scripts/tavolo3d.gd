@@ -440,20 +440,23 @@ void fragment() {
 	perno.name = "perno"
 	perno.position.y = 0.1
 	n.add_child(perno)
-	if not _modelli.has(t):
-		_modelli[t] = load("res://assets/modelli/tec3d_%d.glb" % t)
-	var ps: PackedScene = _modelli[t]
-	var mod: Node3D = ps.instantiate()
-	mod.scale = Vector3.ONE * scala
-	mod.rotation_degrees.y = 90   # il lato «di fronte» dei modelli verso il presente
-	perno.add_child(mod)
-	var sm := ShaderMaterial.new()
-	sm.shader = shader_macchina
-	sm.set_shader_parameter("tex", load("res://assets/modelli/tec3d_%d.webp" % t))
-	sm.set_shader_parameter("alone", D.TEC_COLORE[t])
-	n.set_meta("mat", sm)
-	for mi in mod.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).material_override = sm
+	if Tema.MEDAGLIONI_TEC:
+		_medaglione(t, perno, raggio_base, n)
+	else:
+		if not _modelli.has(t):
+			_modelli[t] = load("res://assets/modelli/tec3d_%d.glb" % t)
+		var ps: PackedScene = _modelli[t]
+		var mod: Node3D = ps.instantiate()
+		mod.scale = Vector3.ONE * scala
+		mod.rotation_degrees.y = 90   # il lato «di fronte» dei modelli verso il presente
+		perno.add_child(mod)
+		var sm := ShaderMaterial.new()
+		sm.shader = shader_macchina
+		sm.set_shader_parameter("tex", load("res://assets/modelli/tec3d_%d.webp" % t))
+		sm.set_shader_parameter("alone", D.TEC_COLORE[t])
+		n.set_meta("mat", sm)
+		for mi in mod.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).material_override = sm
 	_solo(perno, false)
 	# vista 2D: esagono piatto con l'illustrazione della tecnologia
 	var es := MeshInstance3D.new()
@@ -535,6 +538,39 @@ void fragment() {
 """
 	return _sh_esa
 
+## temi: medaglione esagonale in piedi sulla basetta, con l'illustrazione dell'invenzione sulle due
+## facce e uno spessore dorato; grigio se scollegato, acceso e in rotazione se collegato davvero
+func _medaglione(t: int, perno: Node3D, raggio_base: float, n: Node3D) -> void:
+	var r := raggio_base * 0.92
+	var m := Node3D.new()
+	m.position.y = r * 0.866 + 0.06
+	perno.add_child(m)
+	var corpo := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = 0.1
+	cm.radial_segments = 6
+	corpo.mesh = cm
+	corpo.rotation_degrees = Vector3(90, 0, 0)
+	corpo.material_override = mat(Color("#b8913f"), 0.15, 0.85, 0.35)
+	m.add_child(corpo)
+	var pm := ShaderMaterial.new()
+	pm.shader = _shader_esagono()
+	pm.set_shader_parameter("tex", load("res://assets/img/tec3d_vista_%d.webp" % t))
+	pm.set_shader_parameter("bordo", Color("#d6aa50"))
+	for lato in 2:
+		var f := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(r * 2.0, r * 2.0)
+		f.mesh = q
+		f.position.z = 0.051 if lato == 0 else -0.051
+		f.rotation_degrees.y = 0.0 if lato == 0 else 180.0
+		f.material_override = pm
+		m.add_child(f)
+	n.set_meta("mat", pm)
+	n.set_meta("medaglione", true)
+
 ## stato: 0 scollegata (grigia), 1 collegata per presunzione (a colori), 2 collegata davvero (alone e rotazione)
 func _stato_macchina(n: Node3D, t: int, stato: int) -> void:
 	if int(n.get_meta("stato", -1)) == stato:
@@ -543,7 +579,10 @@ func _stato_macchina(n: Node3D, t: int, stato: int) -> void:
 	var sm: ShaderMaterial = n.get_meta("mat")
 	sm.set_shader_parameter("grigio", 1.0 if stato == 0 else 0.0)
 	var lum_col: float = D.TEC_COLORE[t].get_luminance()
-	sm.set_shader_parameter("forza_alone", (0.9 - lum_col * 0.6) if stato == 2 else 0.0)
+	if n.has_meta("medaglione"):
+		sm.set_shader_parameter("luce", 1.0 if stato == 2 else (0.75 if stato == 1 else 0.35))
+	else:
+		sm.set_shader_parameter("forza_alone", (0.9 - lum_col * 0.6) if stato == 2 else 0.0)
 	var pm: ShaderMaterial = n.get_meta("mat2d")
 	pm.set_shader_parameter("grigio", 1.0 if stato == 0 else 0.0)
 	pm.set_shader_parameter("luce", 1.0 if stato == 2 else (0.7 if stato == 1 else 0.3))

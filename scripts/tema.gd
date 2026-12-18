@@ -29,3 +29,5 @@ static func variante(S: Dictionary) -> Dictionary:
 	if VARIANTI.is_empty():
 		return {}
 	return VARIANTI[clampi(int(S.get("var", 0)), 0, VARIANTI.size() - 1)]
+## Invenzioni in 3D come medaglioni esagonali con l'illustrazione (al posto dei modelli 3D)
+const MEDAGLIONI_TEC := false
