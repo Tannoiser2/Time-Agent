@@ -306,13 +306,18 @@ func _invenzione(t: int) -> void:
 	sm.radius = 0.42
 	sm.height = 0.84
 	sf.mesh = sm
-	sf.material_override = mat(D.TEC_COLORE[t], 1.6, 0.1, 0.2)
+	sf.visible = false
 	n.add_child(sf)
+	var mac := _macchina(t, 1.4)
+	mac.position.y = -0.35
+	n.add_child(mac)
 	var anello := MeshInstance3D.new()
 	var tm := TorusMesh.new()
 	tm.inner_radius = 0.5
 	tm.outer_radius = 0.58
 	anello.mesh = tm
+	anello.position.y = -0.2
+	anello.scale = Vector3(1.3, 1.3, 1.3)
 	anello.material_override = mat(Color("#ff2d2d"), 2.0)
 	anello.visible = false
 	anello.name = "inversione"
@@ -329,21 +334,229 @@ func _pilone(i: int) -> void:
 	var n := Node3D.new()
 	n.position = pos_indicatore(i)
 	add_child(n)
-	var c := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.16
-	cm.bottom_radius = 0.24
-	cm.height = 0.7
-	cm.radial_segments = 6
-	c.mesh = cm
-	c.position.y = 0.35
-	c.name = "corpo"
-	n.add_child(c)
+	n.add_child(_macchina(t, 0.62))
 	piloni.append(n)
 	_scritta(D.TEC_BREVE[t], n.position + Vector3(0, 0.02, 0.55), 22, D.TEC_COLORE[t])
 	for p in T.INDICATORI[i][2]:
 		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, ALTEZZA / 2 + 0.17, 0)
 		_tubi.append([_tubo(n.position + Vector3(0, 0.1, 0), b, D.TEC_COLORE[t], 0.03), t, int(p[0]), int(p[1]), D.TEC_COLORE[t], 1.0])
+
+## modello 3D della tecnologia su una basetta esagonale: grigio se scollegata, a colori se collegata
+## (anche solo presunta), con alone e rotazione lenta se collegata davvero al presente
+var shader_macchina: Shader
+var _modelli := {}
+func _macchina(t: int, scala: float) -> Node3D:
+	if shader_macchina == null:
+		shader_macchina = Shader.new()
+		shader_macchina.code = """
+shader_type spatial;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform float grigio = 0.0;
+uniform vec4 alone : source_color = vec4(0.0);
+uniform float forza_alone = 0.0;
+void fragment() {
+	vec3 c = texture(tex, UV).rgb;
+	float l = dot(c, vec3(0.3, 0.59, 0.11));
+	vec3 g = vec3(l) * vec3(0.5, 0.52, 0.6);
+	ALBEDO = mix(c, g, grigio);
+	ROUGHNESS = 0.65;
+	METALLIC = 0.25;
+	float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
+	EMISSION = alone.rgb * fr * forza_alone + c * 0.06 * (1.0 - grigio);
+}
+"""
+	var n := Node3D.new()
+	n.name = "macchina"
+	n.scale = Vector3.ONE * scala
+	# basetta esagonale con bordo luminoso del colore della tecnologia
+	var base := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.52
+	bm.bottom_radius = 0.56
+	bm.height = 0.1
+	bm.radial_segments = 6
+	base.mesh = bm
+	base.position.y = 0.05
+	base.rotation.y = deg_to_rad(30)
+	base.material_override = mat(Color("#1a1f38"), 0.0, 0.6, 0.35)
+	n.add_child(base)
+	var bordo := MeshInstance3D.new()
+	var bb := CylinderMesh.new()
+	bb.top_radius = 0.57
+	bb.bottom_radius = 0.57
+	bb.height = 0.03
+	bb.radial_segments = 6
+	bordo.mesh = bb
+	bordo.position.y = 0.015
+	bordo.rotation.y = deg_to_rad(30)
+	bordo.name = "bordo"
+	n.add_child(bordo)
+	var perno := Node3D.new()
+	perno.name = "perno"
+	perno.position.y = 0.1
+	n.add_child(perno)
+	if not _modelli.has(t):
+		_modelli[t] = load("res://assets/modelli/tec3d_%d.glb" % t)
+	var ps: PackedScene = _modelli[t]
+	var mod: Node3D = ps.instantiate()
+	mod.rotation_degrees.y = 90   # il lato «di fronte» dei modelli verso il presente
+	perno.add_child(mod)
+	var sm := ShaderMaterial.new()
+	sm.shader = shader_macchina
+	sm.set_shader_parameter("tex", load("res://assets/modelli/tec3d_%d.webp" % t))
+	sm.set_shader_parameter("alone", D.TEC_COLORE[t])
+	n.set_meta("mat", sm)
+	for mi in mod.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_override = sm
+	_stato_macchina(n, t, 0)
+	return n
+
+## stato: 0 scollegata (grigia), 1 collegata per presunzione (a colori), 2 collegata davvero (alone e rotazione)
+func _stato_macchina(n: Node3D, t: int, stato: int) -> void:
+	if int(n.get_meta("stato", -1)) == stato:
+		return
+	n.set_meta("stato", stato)
+	var sm: ShaderMaterial = n.get_meta("mat")
+	sm.set_shader_parameter("grigio", 1.0 if stato == 0 else 0.0)
+	sm.set_shader_parameter("forza_alone", 0.9 if stato == 2 else 0.0)
+	var bordo: MeshInstance3D = n.get_node("bordo")
+	bordo.material_override = mat(D.TEC_COLORE[t], 1.8, 0.1, 0.3) if stato == 2 else (mat(D.TEC_COLORE[t].darkened(0.3), 0.4, 0.1, 0.4) if stato == 1 else mat(Color("#3a3f5a"), 0.0, 0.3, 0.6))
+	n.set_meta("gira", stato == 2)
+
+## gettone di un evento: sagoma illustrata spessa (circa 3-4 mm in scala), che ruota a mezz'aria
+## sopra il centro della tessera, appesa a un filo luminoso; il bordo prende il colore di chi la controlla
+var _contorni := {}
+var gettoni := {}   # esagono -> nodo del gettone
+const SPESSORE_GETTONE := 0.07
+const QUOTA_GETTONE := 0.85
+func _gettone(k: String, h: int) -> Node3D:
+	if _contorni.is_empty():
+		_contorni = JSON.parse_string(FileAccess.get_file_as_string("res://assets/img/eventi3d/contorni.json"))
+	var info: Dictionary = _contorni[k]
+	var alt := 0.78
+	var larg := alt * float(info["w"]) / float(info["h"])
+	var g := Node3D.new()
+	g.name = "gettone"
+	g.set_meta("fase", float(h) * 0.7)
+	# filo dal centro della tessera alla base del gettone
+	var filo := MeshInstance3D.new()
+	var fm := CylinderMesh.new()
+	fm.top_radius = 0.012
+	fm.bottom_radius = 0.012
+	fm.height = QUOTA_GETTONE - 0.2
+	filo.mesh = fm
+	filo.position.y = 0.2 + fm.height / 2
+	filo.material_override = mat(Color("#c9b98f"), 0.6, 0.2, 0.4)
+	filo.name = "filo"
+	g.add_child(filo)
+	var perno := Node3D.new()
+	perno.name = "perno"
+	perno.position.y = QUOTA_GETTONE
+	g.add_child(perno)
+	var tex := _tex("res://assets/img/eventi3d/%s.webp" % k)
+	var mf := StandardMaterial3D.new()
+	mf.albedo_texture = tex
+	mf.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mf.alpha_scissor_threshold = 0.5
+	mf.roughness = 0.6
+	mf.emission_enabled = true
+	mf.emission_texture = tex
+	mf.emission = Color(1, 1, 1)
+	mf.emission_energy_multiplier = 0.25
+	for lato in [1.0, -1.0]:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(larg, alt)
+		q.mesh = qm
+		q.position = Vector3(0, alt / 2, lato * SPESSORE_GETTONE / 2)
+		if lato < 0:
+			q.rotation_degrees.y = 180
+		q.material_override = mf
+		perno.add_child(q)
+	# fianco del gettone: il contorno della sagoma estruso
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts: Array = info["p"]
+	var z := SPESSORE_GETTONE / 2
+	for i in pts.size():
+		var a: Array = pts[i]
+		var b: Array = pts[(i + 1) % pts.size()]
+		var pa := Vector3((float(a[0]) - 0.5) * larg, (1.0 - float(a[1])) * alt, 0)
+		var pb := Vector3((float(b[0]) - 0.5) * larg, (1.0 - float(b[1])) * alt, 0)
+		var nrm := Vector3(pb.y - pa.y, -(pb.x - pa.x), 0).normalized()
+		for v in [pa + Vector3(0, 0, z), pb + Vector3(0, 0, z), pb - Vector3(0, 0, z), pa + Vector3(0, 0, z), pb - Vector3(0, 0, z), pa - Vector3(0, 0, z)]:
+			st.set_normal(nrm)
+			st.add_vertex(v)
+	var fianco := MeshInstance3D.new()
+	fianco.mesh = st.commit()
+	fianco.name = "fianco"
+	var fmat := mat(Color("#6b5a3a"), 0.0, 0.5, 0.5).duplicate()
+	fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fianco.material_override = fmat
+	perno.add_child(fianco)
+	# nome dell'evento sotto la base del gettone (fermo, non ruota)
+	var l := Label3D.new()
+	l.text = D.EVENTI[k]["nome"]
+	l.font = font
+	l.font_size = 26
+	l.pixel_size = 0.005
+	l.outline_size = 8
+	l.outline_modulate = Color(0, 0, 0, 0.95)
+	l.modulate = Color("#ffe9b0")
+	l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	l.rotation_degrees.x = -32
+	l.position = Vector3(0, QUOTA_GETTONE - 0.1, 0.2)
+	l.name = "nome"
+	g.add_child(l)
+	gettoni[h] = g
+	return g
+
+## chi controlla un evento: la razza (o il giocatore) che da sola ha operativi nella tessera;
+## -1 nessuno, -2 tessera contesa fra più giocatori
+func controllo(h: int) -> int:
+	var chi := -1
+	for u in R.unita_in(h):
+		var rr := int(u["r"])
+		if chi == -1:
+			chi = rr
+		elif not R.stessa_squadra(chi, rr):
+			return -2
+	return chi
+
+func _aggiorna_gettoni() -> void:
+	for h in gettoni.keys():
+		var g: Node3D = gettoni[h]
+		if not is_instance_valid(g) or g.is_queued_for_deletion():
+			gettoni.erase(h)
+			continue
+		var c := controllo(int(h))
+		var col := Color("#6b5a3a")
+		var em := 0.0
+		if c >= 0:
+			col = D.COLORE[c]
+			em = 1.3
+		elif c == -2:
+			col = Color("#e8e8f0")
+			em = 0.6
+		var f: MeshInstance3D = g.get_node("perno/fianco")
+		var fmat := mat(col, em, 0.3, 0.4).duplicate()
+		fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		f.material_override = fmat
+		var inv := bool(R.S["tess"][int(h)]["inv"])
+		g.get_node("filo").material_override = mat(Color("#ff2d2d") if inv else Color("#c9b98f"), 1.6 if inv else 0.6, 0.2, 0.4)
+
+func _process(delta: float) -> void:
+	for h in gettoni:
+		var g: Node3D = gettoni[h]
+		if is_instance_valid(g):
+			var p: Node3D = g.get_node("perno")
+			p.rotation.y += delta * 0.6
+			p.position.y = QUOTA_GETTONE + sin(Time.get_ticks_msec() / 900.0 + float(g.get_meta("fase"))) * 0.04
+
+	for n in sfere_inv + piloni:
+		var m: Node3D = n.get_node_or_null("macchina")
+		if m != null and bool(m.get_meta("gira", false)):
+			m.get_node("perno").rotation.y += delta * 0.5
 
 func _tubo(a: Vector3, b: Vector3, col: Color, r := 0.03) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -406,21 +619,20 @@ func aggiorna(razza_vista := -1) -> void:
 		# la sfera brilla solo se la tecnologia arriva davvero al presente; a mezza luce se solo presunta
 		var vera := R.collegata(t, false)
 		var pres := R.collegata(t, true)
-		var lum := 0.25
-		var colr: Color = D.TEC_COLORE[t].darkened(0.65)
-		if not inv and vera:
-			lum = 1.6
-			colr = D.TEC_COLORE[t]
-		elif not inv and pres:
-			lum = 0.7
-			colr = D.TEC_COLORE[t].darkened(0.25)
-		sfere_inv[t].get_child(0).material_override = mat(colr, lum, 0.1, 0.2)
+		_stato_macchina(sfere_inv[t].get_node("macchina"), t, 0 if inv else (2 if vera else (1 if pres else 0)))
 	var accesi := R.indicatori_accesi(true)
 	for i in piloni.size():
 		var t: int = T.INDICATORI[i][0]
-		var c: MeshInstance3D = piloni[i].get_node("corpo")
-		c.material_override = mat(D.TEC_COLORE[t], 2.2, 0.1, 0.2) if accesi[i] else mat(Color("#2b2f45"), 0.0, 0.3, 0.6)
+		var vero: bool = R.indicatori_accesi(false)[i] if false else _acceso_vero(i)
+		_stato_macchina(piloni[i].get_node("macchina"), t, (2 if vero else 1) if accesi[i] else 0)
 	_aggiorna_pedine()
+	_aggiorna_gettoni()
+
+var _accesi_veri := []
+func _acceso_vero(i: int) -> bool:
+	if i == 0:
+		_accesi_veri = R.indicatori_accesi(false)
+	return bool(_accesi_veri[i])
 
 ## porte di invenzioni e indicatori: "h_lato" -> tecnologie che vi si collegano
 var _porte := {}
@@ -639,10 +851,11 @@ func _disegna_tessera(h: int, noto: bool, luce: Array = []) -> void:
 		var testo2 := ""
 		var costo := R.costo_alterazione(h)
 		if c2.begins_with("ev:"):
-			testo2 = D.EVENTI[c2.substr(3)]["breve"]
+			# l'evento scoperto diventa un gettone illustrato che fluttua sopra la tessera
+			n.add_child(_gettone(c2.substr(3), h))
 		else:
 			testo2 = D.TEC_BREVE[inv_tec] + " II"
-		_scritta_figlia(n, testo2, Vector3(0, 0.42, 0.58), 34, Color.WHITE)
+			_scritta_figlia(n, testo2, Vector3(0, 0.42, 0.58), 34, Color.WHITE)
 		_scritta_figlia(n, str(costo), Vector3(0, 0.42, -0.52), 34, Color("#ffd36b"))
 	if bool(st["inv"]):
 		var an := MeshInstance3D.new()
