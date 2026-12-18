@@ -181,6 +181,11 @@ func _uscita_tt(h: int) -> bool:
 
 func _valore_nodo(h: int, crediti: int) -> Array:
 	var v := _valore_nodo_base(h, crediti)
+	# difesa: dove un nemico potrebbe cambiare il passato a nostro danno, un nostro operativo
+	# che si oppone lo blocca (9.2) e può cercarlo e distruggerlo
+	var danno := _danno(h)
+	if danno > 1.0:
+		v = [float(v[0]) + danno * 0.7, v[1]]
 	# chi è in testa va a prendere posizione sulle uscite del Viaggio nel Tempo
 	if h < Regole.INV and _uscita_tt(h) and int(R.S["turno"]) >= 3:
 		var m := base()
@@ -244,6 +249,26 @@ func _resa(n: int, escluso := -1) -> float:
 	if mie < serve:
 		return 0.55
 	return 0.04
+
+## quanto ci farebbe male un nemico presente nel nodo alterandolo (0 se nessun nemico o nessun danno)
+func _danno(n: int) -> float:
+	if n < Regole.INV and not R.scoperta(n):
+		return 0.0
+	if R.costo_alterazione(n) < 0:
+		return 0.0
+	var nemici := {}
+	for u in R.unita_in(n):
+		if not R.stessa_squadra(int(u["r"]), r):
+			nemici[int(u["r"])] = true
+	if nemici.is_empty():
+		return 0.0
+	var per_noi := delta_azione(n, true, 0, r)
+	if per_noi >= -1.0:
+		return 0.0
+	for e in nemici:
+		if delta_azione(n, true, 0, int(e)) > 0.5:
+			return -per_noi
+	return 0.0
 
 ## rischio di trovare operativi ostili nel nodo (numero di nemici presenti)
 func _nemici_in(n: int) -> int:
@@ -346,7 +371,12 @@ func _qg() -> Dictionary:
 	var tm_lib := R.tm_libere(r)
 	if cr >= D.COSTO_MACCHINA + 30 and int(R.S["tm"][r]) < 2 + int(R.S["turno"]) / 2 and int(R.S["tm"][r]) < (9 if cr > 150 else 6):
 		return {"a": "compra", "c": "macchina"}
-	if (nel_presente < mini(tm_lib, 2) and cr >= 18) or (nel_presente < tm_lib and cr >= 70):
+	# operativi solo se serviranno: mai più di quelli che le macchine possono portare nel passato
+	var totale := 0
+	for u in R.S["unita"]:
+		if int(u["r"]) == r:
+			totale += 1
+	if nel_presente < mini(tm_lib, 2) and cr >= 18 and totale < int(R.S["tm"][r]) + 2:
 		var squadra_buona: bool = D.SQUADRA[r][2] >= 3 or D.SQUADRA[r][0] >= 3
 		return {"a": "compra", "c": "squadra" if (squadra_buona and cr >= 25) else "agente"}
 	# 3. ricerca: una macchina dedicata alle zone con eventi interessanti ancora da trovare

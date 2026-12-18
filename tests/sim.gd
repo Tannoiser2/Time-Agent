@@ -51,6 +51,13 @@ func _init() -> void:
 				pile[kk] = int(pile.get(kk, 0)) + 1
 		var pm := 0
 		for kk in pile: pm = maxi(pm, int(pile[kk]))
+		var fermi := []
+		for rr in R.S["razze"]:
+			var c := 0
+			for u in R.S["unita"]:
+				if int(u["r"]) == rr and int(u["pos"]) == -1: c += 1
+			fermi.append(c)
+		print("operativi nel presente per razza: ", fermi)
 		print("pila massima di una razza: ", pm, "  nodi occupati: ", pile.size())
 		var acc := R.indicatori_accesi(true)
 		for i in acc.size():
