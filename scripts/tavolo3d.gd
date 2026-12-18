@@ -552,7 +552,8 @@ func _medaglione(t: int, perno: Node3D, raggio_base: float, n: Node3D) -> void:
 	cm.height = 0.1
 	cm.radial_segments = 6
 	corpo.mesh = cm
-	corpo.rotation_degrees = Vector3(90, 0, 0)
+	# asse verso il presente, e i vertici a destra e a sinistra come la faccia illustrata
+	corpo.basis = Basis(Vector3.RIGHT, PI / 2) * Basis(Vector3.UP, PI / 6)
 	corpo.material_override = mat(Color("#b8913f"), 0.15, 0.85, 0.35)
 	m.add_child(corpo)
 	var pm := ShaderMaterial.new()
