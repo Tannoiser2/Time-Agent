@@ -1,0 +1,1925 @@
+extends Control
+## Time Agent Reborn: menu, partita sul cono del tempo in 3D, avversari del computer, partita online
+## (Firebase), salvataggi, tutorial guidato, consigli, regolamento completo e replay finale continuo.
+
+const T := preload("res://scripts/dati_tessere.gd")
+const D := preload("res://scripts/dati.gd")
+
+const NOTTE := Color("04050d")
+const PANNELLO := Color(0.05, 0.07, 0.17, 0.93)
+const PANNELLO2 := Color("142050")
+const CIANO := Color("5ff3ff")
+const CIANO2 := Color("a6f7ff")
+const VIOLA := Color("8f6bff")
+const ORO := Color("ffd36b")
+const TESTO := Color("e6ecff")
+const GRIGIO := Color("8f9cc4")
+const ROSSO := Color("ff4d6d")
+const VERDE := Color("49e39a")
+const BTN_AZIONE := Color("1d3f9e")
+const BTN_FINE := Color("6a2a8a")
+
+var font_t: Font      # Orbitron (titoli)
+var font_b: Font      # Exo 2 (testi)
+var font_m: Font      # Exo 2 semigrassetto
+var radice: Control
+var contenitore: SubViewportContainer
+var sv: SubViewport
+var tavolo: Tavolo3D
+var rete: Rete
+var schermo := "menu"
+var sporco := true
+var par := {}
+
+# impostazioni della nuova partita
+var scenario := "6"
+var posti_cfg: Array = []      # {"nome", "tipo": umano/ia/casa}
+var velocita := 1.0            # 1 normale, 0.5 lenta, 2 veloce
+
+# partita
+var R: Regole
+var ia: IA
+var azioni: Array = []
+var seme := 0
+var gioc_cfg: Array = []
+var vista := -1                # razza di cui si mostrano le conoscenze
+var sel_unita := -1
+var sel_nodo := -999
+var attesa := 0.0
+var overlay := ""
+var overlay_dati := {}
+var banner := ""
+var banner_t := 0.0
+var consiglio := ""
+var salvato := ""
+var versione := 0
+var replay := {}
+var tutorial := false
+var tut_visti := {}
+var tut_testo := ""
+var tut_intro := -1
+var pagina_regole := 0
+var capitolo := 0
+var passa_a := -1
+var visto_da := -1
+var ultimo_qg := ""
+var dadi_ultimi := ""
+
+# online
+var stanza_posti := {}
+var ospite := false
+var ospite_codice := ""
+var ospite_nome := ""
+var ospite_stato := ""
+var ospite_slot := -1
+var inviato := false
+
+func _ready() -> void:
+	font_t = load("res://assets/font/Orbitron.ttf")
+	font_b = load("res://assets/font/Exo2.ttf")
+	var fv := FontVariation.new()
+	fv.base_font = font_b
+	fv.variation_embolden = 0.6
+	font_m = fv
+	(font_t as FontFile).fallbacks = [font_b]
+	var th := Theme.new()
+	th.default_font = font_b
+	th.default_font_size = 19
+	theme = th
+	contenitore = SubViewportContainer.new()
+	contenitore.stretch = true
+	contenitore.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(contenitore)
+	sv = SubViewport.new()
+	sv.msaa_3d = Viewport.MSAA_2X
+	sv.handle_input_locally = false
+	contenitore.add_child(sv)
+	tavolo = Tavolo3D.new()
+	sv.add_child(tavolo)
+	tavolo.cliccato.connect(_clic_tavolo)
+	contenitore.gui_input.connect(func(e):
+		if schermo == "partita" and tavolo.R != null and tavolo.ingresso(e):
+			contenitore.accept_event())
+	radice = Control.new()
+	radice.set_anchors_preset(Control.PRESET_FULL_RECT)
+	radice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(radice)
+	rete = Rete.new()
+	add_child(rete)
+	rete.evento.connect(_evento)
+	par = rete.parametri()
+	for a in OS.get_cmdline_user_args():
+		if a.contains("="):
+			par[a.get_slice("=", 0)] = a.get_slice("=", 1)
+		else:
+			par[a] = "1"
+	salvato = rete.carica("timeagent_salvato") if rete.web else _leggi_file("user://salvato.json")
+	posti_cfg = []
+	_adatta_posti()
+	if par.has("s"):
+		ospite_codice = str(par["s"]).to_upper().left(4)
+		ospite_nome = rete.carica("timeagent_nome")
+		schermo = "entra"
+	if rete.web:
+		rete.inizia()
+	get_viewport().size_changed.connect(_cambio_dimensioni)
+	_cambio_dimensioni()
+	if par.has("prova"):
+		_prova.call_deferred(str(par["prova"]))
+
+func _cambio_dimensioni() -> void:
+	var fin := get_window()
+	var dim := fin.size
+	var voluta := Vector2i(1000, 1500) if dim.y > dim.x * 1.05 else Vector2i(1600, 1000)
+	if fin.content_scale_size != voluta:
+		fin.content_scale_size = voluta
+	sporco = true
+
+func _leggi_file(p: String) -> String:
+	if not FileAccess.file_exists(p):
+		return ""
+	return FileAccess.get_file_as_string(p)
+
+func _scrivi_file(p: String, t: String) -> void:
+	var f := FileAccess.open(p, FileAccess.WRITE)
+	if f:
+		f.store_string(t)
+
+# ============================================================================ ciclo
+
+func _process(d: float) -> void:
+	if banner_t > 0.0:
+		banner_t -= d
+		if banner_t <= 0.0:
+			banner = ""
+			sporco = true
+	if not replay.is_empty():
+		_passo_replay(d)
+	elif schermo == "partita" and not ospite and R != null and overlay == "" and passa_a < 0 and tut_intro < 0:
+		_controllo(d)
+	if sporco:
+		sporco = false
+		_ridisegna()
+
+func tipo_razza(r: int) -> String:
+	if R == null or r < 0:
+		return ""
+	return str(R.S["gioc"][R.giocatore_di(r)]["tipo"])
+
+## il computer decide quando tocca a una sua razza
+func _controllo(d: float) -> void:
+	if bool(R.S["fine"]):
+		return
+	var cd := R.chi_decide()
+	var r := int(cd[0])
+	if r < 0:
+		return
+	var tipo := tipo_razza(r)
+	# per gli umani: l'opposizione dei compagni di squadra è automatica, il mantenimento iniziale anche
+	if tipo != "ia":
+		if cd[1] == "opposizione" and R.stessa_squadra(r, R.razza_attiva()):
+			_esegui({"a": "opp", "n": int(R.richiesta_opposizione()[0]), "r": r, "si": false})
+		return
+	attesa += d
+	var pausa := 0.55 / velocita
+	if cd[1] == "opposizione":
+		pausa = 0.25 / velocita
+	if tutorial:
+		pausa += 0.25
+	if attesa < pausa:
+		return
+	attesa = 0.0
+	var a := ia.decidi()
+	if a.is_empty():
+		return
+	if not _esegui(a):
+		var ripiego := {"qg:mantieni": "fine_qg", "gioco:movimento": "fine_mov", "gioco:scontri": "fine_scontri", "gioco:modifiche": "fine_turno"}
+		if ripiego.has(cd[1]):
+			_esegui({"a": ripiego[cd[1]]})
+
+## applica un'azione alla partita vera (solo chi tiene la partita)
+func _esegui(a: Dictionary) -> bool:
+	R.eventi_ui.clear()
+	var prima := {}
+	for id in tavolo.pedine:
+		prima[id] = tavolo.pedine[id].position
+	var razza := R.razza_attiva()
+	if not R.applica(a):
+		return false
+	azioni.append(a)
+	versione += 1
+	attesa = 0.0
+	consiglio = ""
+	_dopo_azione(prima)
+	_salva()
+	_pubblica()
+	return true
+
+func _dopo_azione(prima: Dictionary) -> void:
+	_aggiorna_vista()
+	tavolo.aggiorna(vista)
+	for e in R.eventi_ui:
+		match e["e"]:
+			"viaggio":
+				var id := int(e["id"])
+				if tavolo.pedine.has(id):
+					var p: Node3D = tavolo.pedine[id]
+					var dest := p.position
+					if prima.has(id):
+						p.position = prima[id]
+					tavolo.anima(id, [dest], 1.1 / velocita)
+					tavolo.lampo(dest, D.COLORE[int(e["r"])], 0.8)
+				rete.suono("viaggio")
+			"muovi":
+				var id2 := int(e["id"])
+				if tavolo.pedine.has(id2):
+					var p2: Node3D = tavolo.pedine[id2]
+					var dest2 := p2.position
+					var punti := []
+					var via: Array = e["via"]
+					for i in range(1, via.size() - 1):
+						punti.append(tavolo.pos_nodo(int(via[i])) + Vector3(0, 0.12, 0))
+					punti.append(dest2)
+					if prima.has(id2):
+						p2.position = prima[id2]
+					tavolo.anima(id2, punti, (0.5 + 0.25 * punti.size()) / velocita)
+				rete.suono("muovi")
+			"gira":
+				tavolo.lampo(tavolo.pos_nodo(int(e["h"])), CIANO, 1.0)
+				rete.suono("gira")
+			"girate_tutte":
+				_banner("Il Viaggio nel Tempo sembrava scollegato: si girano tutte le tessere coperte.", 5.0)
+			"cerca":
+				var es: Dictionary = e["esito"]
+				var testi := []
+				for t in es["tiri"]:
+					testi.append("%d+%d contro %d+%d %s" % [t["va"] - t["a"], t["a"], t["vb"] - t["b"], t["b"], "trovato" if t["ok"] else "nascosto"])
+				dadi_ultimi = "Ricerca: " + ", ".join(testi)
+				rete.suono("trovato" if not es["trovati"].is_empty() else "dado")
+			"attacco":
+				var x: Dictionary = e["esito"]
+				dadi_ultimi = "Attacco: %d+%d = %d contro difesa %d+%d = %d (%s)" % [x["ta"] - x["x"], x["x"], x["ta"], x["td"] - x["y"], x["y"], x["td"],
+					{"distrutto": "bersaglio distrutto", "entrambi": "pareggio: distrutti entrambi", "nulla": "nessun effetto"}[x["esito"]]]
+				tavolo.lampo(tavolo.pos_nodo(int(x["n"])), ROSSO if x["esito"] != "nulla" else GRIGIO, 1.2)
+				rete.suono("colpo" if x["esito"] != "nulla" else "dado")
+			"altera":
+				tavolo.lampo(tavolo.pos_nodo(int(e["n"])), Color("#ff2d55") if e["inv"] else VERDE, 1.6)
+				rete.suono("altera")
+			"ruota":
+				tavolo.lampo(tavolo.pos_nodo(int(e["n"])), VIOLA, 1.2)
+				rete.suono("ruota")
+			"ricerca":
+				if tipo_razza(int(e["r"])) == "umano" or (ospite and int(e["r"]) == vista):
+					rete.suono("trovato")
+			"punti":
+				_banner("Punti aggiornati: " + "; ".join(e["cambi"]) + ".", 5.0)
+			"fine":
+				rete.suono("fine")
+				overlay = "fine"
+	# selezioni non più valide
+	if sel_unita >= 0 and R.unita(sel_unita).is_empty():
+		sel_unita = -1
+	_auto_mantieni()
+	_tutorial_fase()
+	sporco = true
+
+## all'inizio del quartier generale di una razza umana gli operativi nel passato vengono mantenuti finché ci sono
+## macchine del tempo libere (il giocatore può richiamarli)
+func _auto_mantieni() -> void:
+	if R.S["fase"] != "qg" or bool(R.S["fine"]):
+		return
+	var r := R.razza_attiva()
+	var k := "%d_%d" % [int(R.S["turno"]), r]
+	if ultimo_qg == k or tipo_razza(r) == "ia" or ospite:
+		return
+	ultimo_qg = k
+	for u in R.S["unita"]:
+		if int(u["r"]) == r and int(u["pos"]) != Regole.PRESENTE and not bool(u["mant"]) and R.tm_libere(r) > 0:
+			if R.applica({"a": "mantieni", "u": int(u["id"]), "si": true}):
+				azioni.append({"a": "mantieni", "u": int(u["id"]), "si": true})
+
+## il punto di vista: la razza umana che sta decidendo (o l'unica umana)
+func _aggiorna_vista() -> void:
+	if R == null:
+		return
+	if ospite:
+		vista = _razza_ospite()
+		return
+	var cd := R.chi_decide()
+	var r := int(cd[0])
+	var umane := []
+	for rr in R.S["razze"]:
+		if tipo_razza(rr) == "umano":
+			umane.append(rr)
+	if umane.is_empty():
+		vista = -1
+		return
+	if r >= 0 and tipo_razza(r) == "umano":
+		var giocatori_umani := {}
+		for rr in umane:
+			giocatori_umani[R.giocatore_di(rr)] = true
+		if giocatori_umani.size() > 1 and vista >= 0 and R.giocatore_di(r) != R.giocatore_di(vista) and visto_da != R.giocatore_di(r):
+			passa_a = R.giocatore_di(r)
+		vista = r
+	elif vista < 0 or not umane.has(vista):
+		vista = umane[0]
+
+func _razza_ospite() -> int:
+	if R == null:
+		return -1
+	var cd := R.chi_decide()
+	for g in R.S["gioc"].size():
+		var gi: Dictionary = R.S["gioc"][g]
+		if gi["tipo"] == "casa" and int(gi.get("slot", -1)) == ospite_slot:
+			if int(cd[0]) >= 0 and gi["razze"].has(int(cd[0])):
+				return int(cd[0])
+			return int(gi["razze"][0])
+	return -1
+
+func _io_decido() -> bool:
+	if R == null or bool(R.S["fine"]) or not replay.is_empty():
+		return false
+	var r := int(R.chi_decide()[0])
+	if r < 0:
+		return false
+	if ospite:
+		return R.S["gioc"][R.giocatore_di(r)]["tipo"] == "casa" and int(R.S["gioc"][R.giocatore_di(r)].get("slot", -1)) == ospite_slot and not inviato
+	return tipo_razza(r) == "umano"
+
+## manda un'azione: la esegue chi tiene la partita, oppure la spedisce alla stanza
+func _manda(a: Dictionary) -> void:
+	if ospite:
+		if inviato:
+			return
+		inviato = true
+		rete.atto(ospite_slot, "m", JSON.stringify(a))
+		rete.suono("tocca")
+		sporco = true
+		return
+	if not _esegui(a):
+		_banner("Azione non permessa in questo momento.")
+
+func _banner(t: String, durata := 4.0) -> void:
+	banner = t
+	banner_t = durata
+	sporco = true
+
+# ============================================================================ salvataggi e rete
+
+func _pacchetto_salvataggio() -> String:
+	return JSON.stringify({"seme": seme, "scenario": scenario, "gioc": gioc_cfg, "azioni": azioni, "tutorial": tutorial})
+
+func _salva() -> void:
+	if ospite or R == null or not replay.is_empty():
+		return
+	var j := "" if bool(R.S["fine"]) else _pacchetto_salvataggio()
+	salvato = j
+	if rete.web:
+		rete.salva("timeagent_salvato", j)
+		if versione % 6 == 0 or j == "":
+			rete.salva_remoto(j)
+	else:
+		_scrivi_file("user://salvato.json", j)
+
+## ricostruisce una partita dal seme e dalle azioni (salvataggi e replay)
+func ricostruisci(j: String) -> Regole:
+	var d = JSON.parse_string(j)
+	if not d is Dictionary:
+		return null
+	var r := Regole.new()
+	var g: Array = d["gioc"]
+	r.nuova(str(d["scenario"]), g, int(d["seme"]))
+	for a in d["azioni"]:
+		var aa: Dictionary = _ripara(a)
+		r.applica(aa)
+	return r
+
+func _ripara(x):
+	if x is Dictionary:
+		var o := {}
+		for k in x:
+			o[k] = _ripara(x[k])
+		return o
+	if x is Array:
+		var l := []
+		for v in x:
+			l.append(_ripara(v))
+		return l
+	if x is float and x == floor(x) and absf(x) < 1e12:
+		return int(x)
+	return x
+
+func _riprendi() -> void:
+	var d = JSON.parse_string(salvato)
+	if not d is Dictionary:
+		return
+	seme = int(d["seme"])
+	scenario = str(d["scenario"])
+	gioc_cfg = _ripara(d["gioc"])
+	tutorial = bool(d.get("tutorial", false))
+	R = ricostruisci(salvato)
+	if R == null:
+		return
+	azioni = _ripara(d["azioni"])
+	_inizia_schermo_partita()
+
+func _pubblica() -> void:
+	if ospite or not rete.web or rete.codice == "" or R == null:
+		return
+	rete.stato({"fase": "gioco", "v": versione, "j": R.salva(), "dadi": dadi_ultimi, "banner": banner})
+
+func _evento(e: Dictionary) -> void:
+	match e.get("e"):
+		"pronto":
+			if salvato == "" and str(e.get("salvato", "")) != "":
+				salvato = str(e["salvato"])
+			sporco = true
+		"stanza":
+			sporco = true
+			if R != null:
+				_pubblica()
+			else:
+				rete.stato({"fase": "sala", "posti": _posti_sala()})
+		"posto":
+			stanza_posti[int(e["s"])] = {"uid": str(e["uid"]), "nome": str(e["nome"])}
+			if R != null:
+				for g in R.S["gioc"].size():
+					if int(R.S["gioc"][g].get("slot", -1)) == int(e["s"]) and R.S["gioc"][g]["tipo"] == "casa":
+						R.S["gioc"][g]["nome"] = str(e["nome"]).left(14)
+				_pubblica()
+			else:
+				if int(e["s"]) < posti_cfg.size() and posti_cfg[int(e["s"])]["tipo"] == "casa":
+					posti_cfg[int(e["s"])]["nome"] = str(e["nome"]).left(14)
+				rete.stato({"fase": "sala", "posti": _posti_sala()})
+			rete.suono("gira")
+			sporco = true
+		"via":
+			stanza_posti.erase(int(e["s"]))
+			sporco = true
+		"atto":
+			_atto_rete(int(e["s"]), str(e["k"]), str(e["v"]))
+		"seduto":
+			ospite_slot = int(e["slot"])
+			ospite_stato = "seduto"
+			sporco = true
+		"gioco":
+			_ricevi_gioco(str(e["d"]))
+		"cacciato":
+			ospite_stato = "La partita è stata chiusa da chi l'ha creata."
+			sporco = true
+		"errore_stanza", "errore":
+			ospite_stato = str(e.get("msg", "errore"))
+			sporco = true
+
+func _posti_sala() -> Array:
+	var l := []
+	for i in posti_cfg.size():
+		var p: Dictionary = posti_cfg[i]
+		l.append({"nome": p["nome"], "tipo": p["tipo"], "preso": stanza_posti.has(i)})
+	return l
+
+func _atto_rete(slot: int, k: String, v: String) -> void:
+	if ospite or R == null or k != "m":
+		return
+	var a = JSON.parse_string(v)
+	if not a is Dictionary:
+		return
+	a = _ripara(a)
+	var r := int(R.chi_decide()[0])
+	if r < 0:
+		return
+	var gi: Dictionary = R.S["gioc"][R.giocatore_di(r)]
+	if gi["tipo"] != "casa" or int(gi.get("slot", -1)) != slot:
+		_pubblica()
+		return
+	if not _esegui(a):
+		_pubblica()
+
+func _ricevi_gioco(d: String) -> void:
+	var j = JSON.parse_string(d)
+	if not j is Dictionary or j.get("fase") != "gioco":
+		return
+	var prima := R == null
+	var nuovo := Regole.new()
+	if not nuovo.carica(str(j["j"])):
+		return
+	var pos_prima := {}
+	if not prima:
+		for id in tavolo.pedine:
+			pos_prima[id] = tavolo.pedine[id].position
+	R = nuovo
+	inviato = false
+	dadi_ultimi = str(j.get("dadi", ""))
+	if str(j.get("banner", "")) != "":
+		_banner(str(j["banner"]))
+	if prima or schermo != "partita":
+		_inizia_schermo_partita()
+	else:
+		tavolo.R = R
+		_aggiorna_vista()
+		tavolo.aggiorna(vista)
+	if bool(R.S["fine"]) and overlay == "":
+		overlay = "fine"
+	if _io_decido():
+		rete.suono("tocca")
+	sporco = true
+
+func _crea_stanza() -> void:
+	stanza_posti = {}
+	if rete.web:
+		rete.avvia("")
+	schermo = "sala"
+	sporco = true
+
+# ============================================================================ nuova partita
+
+func _adatta_posti() -> void:
+	var sc: Dictionary = D.SCENARI[scenario]
+	var n: int = sc["giocatori"].size()
+	while posti_cfg.size() < n:
+		var i := posti_cfg.size()
+		posti_cfg.append({"nome": "Stefano" if i == 0 else "", "tipo": "umano" if i == 0 else "ia"})
+	while posti_cfg.size() > n:
+		posti_cfg.pop_back()
+
+func _nome_posto(i: int) -> String:
+	var razze := []
+	for r in D.SCENARI[scenario]["giocatori"][i]:
+		razze.append(D.NOME_RAZZA[r])
+	return "/".join(razze)
+
+func _nuova_partita() -> void:
+	seme = int(Time.get_unix_time_from_system()) % 1000000 + randi() % 1000
+	if par.has("seme"):
+		seme = int(par["seme"])
+	gioc_cfg = []
+	for i in posti_cfg.size():
+		var p: Dictionary = posti_cfg[i]
+		gioc_cfg.append({"nome": str(p["nome"]).strip_edges().left(14), "tipo": p["tipo"], "slot": i})
+	R = Regole.new()
+	R.nuova(scenario, gioc_cfg, seme)
+	azioni = []
+	_inizia_schermo_partita()
+	_salva()
+	_pubblica()
+
+func _inizia_schermo_partita() -> void:
+	ia = IA.new(R)
+	schermo = "partita"
+	overlay = ""
+	sel_unita = -1
+	sel_nodo = -999
+	passa_a = -1
+	tavolo.costruisci(R, font_b)
+	_aggiorna_vista()
+	tavolo.aggiorna(vista)
+	tavolo.vista("normale")
+	_auto_mantieni()
+	_tutorial_fase()
+	sporco = true
+
+func _avvia_tutorial() -> void:
+	tutorial = true
+	tut_visti = {}
+	scenario = "6"
+	posti_cfg = []
+	for i in 6:
+		posti_cfg.append({"nome": "Tu" if i == 5 else "", "tipo": "umano" if i == 5 else "ia"})
+	par["seme"] = "2026"
+	_nuova_partita()
+	par.erase("seme")
+	tut_intro = 0
+	sporco = true
+
+# ============================================================================ clic sul tavolo
+
+func _clic_tavolo(nodo: int, id_unita: int) -> void:
+	if R == null or not replay.is_empty():
+		return
+	var cd := R.chi_decide()
+	var r := int(cd[0])
+	var mio := _io_decido()
+	var fase: String = cd[1]
+	# clic su un operativo
+	if id_unita >= 0:
+		var u := R.unita(id_unita)
+		if not u.is_empty() and mio and int(u["r"]) == r and fase in ["gioco:movimento", "qg:mantieni"]:
+			sel_unita = id_unita if sel_unita != id_unita else -1
+			tavolo.scelta_id = sel_unita
+			if not u.is_empty() and int(u["pos"]) != Regole.PRESENTE:
+				sel_nodo = int(u["pos"])
+			tavolo.aggiorna(vista)
+			sporco = true
+			return
+		if not u.is_empty() and int(u["pos"]) != Regole.PRESENTE:
+			nodo = int(u["pos"])
+	if nodo == -999:
+		sel_nodo = -999
+		sporco = true
+		return
+	# movimento: destinazione per l'operativo scelto
+	if mio and fase == "gioco:movimento" and sel_unita >= 0:
+		var u2 := R.unita(sel_unita)
+		if not u2.is_empty():
+			if int(u2["pos"]) == Regole.PRESENTE and nodo >= 0 and nodo < Regole.INV:
+				var motivo := R.puo_inviare(sel_unita, nodo)
+				if motivo == "":
+					_manda({"a": "invia", "u": sel_unita, "h": nodo})
+					sel_unita = -1
+					tavolo.scelta_id = -1
+					sel_nodo = nodo
+					return
+				_banner("Non puoi mandarlo lì: " + motivo + ".")
+			elif int(u2["pos"]) != Regole.PRESENTE and R.destinazioni(sel_unita).has(nodo):
+				_manda({"a": "muovi", "u": sel_unita, "n": nodo})
+				sel_unita = -1
+				tavolo.scelta_id = -1
+				sel_nodo = nodo
+				return
+	# ricerca nel passato (quartier generale)
+	if mio and fase == "qg:mantieni" and nodo >= 0 and nodo < Regole.INV and not R.scoperta(nodo):
+		if R.conosce(r, nodo):
+			sel_nodo = nodo
+			sporco = true
+			return
+		_manda({"a": "ricerca", "h": nodo})
+		sel_nodo = nodo
+		overlay = ""
+		return
+	sel_nodo = nodo
+	sporco = true
+
+# ============================================================================ consiglio
+
+func _consiglio() -> void:
+	if R == null:
+		return
+	var prova := IA.new(R)
+	var a := prova.decidi()
+	consiglio = "Il computer al tuo posto: " + descrivi(a)
+	sporco = true
+
+func descrivi(a: Dictionary) -> String:
+	match str(a.get("a", "")):
+		"posto": return "sceglierebbe di giocare per %s." % ["primo", "secondo", "terzo", "quarto", "quinto", "sesto"][int(a["p"])]
+		"mantieni": return "manterrebbe nel passato l'operativo in %s." % R.nome_nodo(int(R.unita(int(a["u"]))["pos"]))
+		"compra": return "comprerebbe %s." % {"macchina": "una macchina del tempo", "agente": "un agente", "squadra": "una squadra"}[a["c"]]
+		"ricerca": return "guarderebbe la tessera coperta in zona %s." % T.ESAGONI[int(a["h"])]["sub"]
+		"fine_qg": return "chiuderebbe il quartier generale."
+		"invia":
+			var u := R.unita(int(a["u"]))
+			return "manderebbe %s in zona %s (%d crediti)." % ["un agente" if int(u["t"]) == 0 else "una squadra", T.ESAGONI[int(a["h"])]["sub"], R.costo_viaggio(int(a["h"]), int(u["t"]))]
+		"muovi": return "sposterebbe un operativo verso %s." % R.nome_nodo(int(a["n"]))
+		"fine_mov": return "terminerebbe il movimento."
+		"opp": return "si opporrebbe." if bool(a["si"]) else "non si opporrebbe."
+		"cerca": return "cercherebbe i nemici in %s." % R.nome_nodo(int(a["n"]))
+		"attacca": return "attaccherebbe un operativo %s." % D.NOME_RAZZA[int(R.unita(int(a["dif"]))["r"])]
+		"fine_scontri": return "passerebbe alle modifiche."
+		"altera": return "altererebbe %s." % R.nome_nodo(int(a["n"]))
+		"ruota": return "ruoterebbe %s di %d×60°." % [R.nome_nodo(int(a["n"])), int(a["g"])]
+		"fine_turno": return "chiuderebbe il turno."
+	return "non saprebbe cosa fare."
+
+# ============================================================================ replay finale continuo
+
+func _avvia_replay() -> void:
+	var d := _pacchetto_salvataggio()
+	var rr := Regole.new()
+	var j = JSON.parse_string(d)
+	rr.nuova(scenario, gioc_cfg, seme)
+	replay = {"R": rr, "i": 0, "t": 0.0, "azioni": azioni.duplicate(), "vero": R}
+	R = rr
+	tavolo.costruisci(R, font_b)
+	tavolo.aggiorna(-1)
+	tavolo.vista("alto")
+	overlay = ""
+	sporco = true
+
+func _passo_replay(d: float) -> void:
+	replay["t"] = float(replay["t"]) + d
+	# ritmo continuo: le azioni senza effetti visibili passano subito, le altre ogni 0,22 s senza pause
+	while float(replay["t"]) >= 0.0 and int(replay["i"]) < replay["azioni"].size():
+		var a: Dictionary = replay["azioni"][int(replay["i"])]
+		replay["i"] = int(replay["i"]) + 1
+		var prima := {}
+		for id in tavolo.pedine:
+			prima[id] = tavolo.pedine[id].position
+		R.eventi_ui.clear()
+		R.applica(a)
+		var visibile: bool = a["a"] in ["invia", "muovi", "attacca", "altera", "ruota"]
+		tavolo.aggiorna(-1)
+		for e in R.eventi_ui:
+			match e["e"]:
+				"viaggio", "muovi":
+					var id := int(e["id"])
+					if tavolo.pedine.has(id) and prima.has(id):
+						var p: Node3D = tavolo.pedine[id]
+						var dest := p.position
+						p.position = prima[id]
+						tavolo.anima(id, [dest], 0.5)
+				"attacco":
+					tavolo.lampo(tavolo.pos_nodo(int(e["esito"]["n"])), ROSSO, 1.0)
+				"altera", "ruota":
+					tavolo.lampo(tavolo.pos_nodo(int(e["n"])), VIOLA, 1.2)
+				"gira":
+					tavolo.lampo(tavolo.pos_nodo(int(e["h"])), CIANO, 0.7)
+		if visibile:
+			replay["t"] = float(replay["t"]) - 0.22
+	if int(replay["i"]) >= replay["azioni"].size():
+		replay["fine_t"] = float(replay.get("fine_t", 0.0)) + d
+	sporco = true
+
+func _chiudi_replay() -> void:
+	if replay.is_empty():
+		return
+	R = replay["vero"]
+	replay = {}
+	tavolo.costruisci(R, font_b)
+	tavolo.aggiorna(vista)
+	overlay = "fine"
+	sporco = true
+
+# ============================================================================ tutorial
+
+func _tutorial_fase() -> void:
+	if not tutorial or R == null:
+		return
+	var cd := R.chi_decide()
+	var chiave: String = cd[1]
+	if int(cd[0]) >= 0 and tipo_razza(int(cd[0])) != "umano":
+		chiave = "attesa_" + str(R.S["fase"])
+	if R.S["fase"] == "ordine" and tipo_razza(int(cd[0])) == "umano":
+		chiave = "posto"
+	if bool(R.S["fine"]):
+		chiave = "fine"
+	if Testi.TUTORIAL_FASI.has(chiave) and not tut_visti.has(chiave):
+		tut_visti[chiave] = true
+		tut_testo = Testi.TUTORIAL_FASI[chiave]
+		overlay = "tutorial"
+
+# ============================================================================ disegno dell'interfaccia
+
+func _ridisegna() -> void:
+	for n in radice.get_children():
+		n.queue_free()
+	var w := 1600.0
+	var h := 1000.0
+	var cs := get_window().content_scale_size
+	if cs.x > 0:
+		w = cs.x
+		h = cs.y
+	var vs := get_viewport_rect().size
+	w = vs.x
+	h = vs.y
+	contenitore.visible = schermo == "partita"
+	match schermo:
+		"menu":
+			_menu(w, h)
+		"nuova":
+			_schermo_nuova(w, h)
+		"sala":
+			_sala(w, h)
+		"entra":
+			_entra(w, h)
+		"partita":
+			_partita(w, h)
+	if tut_intro >= 0:
+		_intro_tutorial(w, h)
+	elif overlay != "":
+		_overlay(w, h)
+	elif passa_a >= 0:
+		_passa(w, h)
+	if banner != "":
+		var bw := minf(w - 40, 900.0)
+		var p := _pan(radice, (w - bw) / 2, h - 250, bw, 80, Color(0.05, 0.06, 0.16, 0.96), CIANO, 2, 10)
+		var l := _rtl(p, 16, 8, bw - 32, 66, banner, 19)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+# ---------------------------------------------------------------- elementi
+
+func _stile(sf: Color, bordo: Color, spess: int, rag: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = sf
+	s.border_color = bordo
+	s.set_border_width_all(spess)
+	s.set_corner_radius_all(rag)
+	s.shadow_color = Color(bordo.r, bordo.g, bordo.b, 0.18)
+	s.shadow_size = 6 if spess > 0 else 0
+	return s
+
+func _pan(padre: Control, x: float, y: float, w: float, h: float, sf: Color, bordo: Color, spess := 2, rag := 8) -> Panel:
+	var p := Panel.new()
+	p.position = Vector2(x, y)
+	p.size = Vector2(w, h)
+	p.add_theme_stylebox_override("panel", _stile(sf, bordo, spess, rag))
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	padre.add_child(p)
+	return p
+
+func _lab(padre: Control, x: float, y: float, w: float, testo: String, dim := 19, col := TESTO, f: Font = null, allinea := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var l := Label.new()
+	l.text = testo
+	l.position = Vector2(x, y)
+	l.size = Vector2(w, dim * 1.45)
+	l.custom_minimum_size = Vector2(w, 0)
+	l.add_theme_font_size_override("font_size", dim)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_font_override("font", f if f else font_b)
+	l.horizontal_alignment = allinea
+	l.clip_text = true
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	padre.add_child(l)
+	return l
+
+func _rtl(padre: Control, x: float, y: float, w: float, h: float, testo: String, dim := 18, col := TESTO) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.position = Vector2(x, y)
+	r.size = Vector2(w, h)
+	r.custom_minimum_size = Vector2(w, 10)
+	r.scroll_active = false
+	r.fit_content = false
+	r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r.add_theme_font_size_override("normal_font_size", dim)
+	r.add_theme_font_size_override("bold_font_size", dim)
+	r.add_theme_font_size_override("italics_font_size", dim)
+	r.add_theme_font_override("normal_font", font_b)
+	r.add_theme_font_override("bold_font", font_m)
+	r.add_theme_font_override("italics_font", font_b)
+	r.add_theme_color_override("default_color", col)
+	r.text = testo
+	r.mouse_filter = Control.MOUSE_FILTER_PASS
+	padre.add_child(r)
+	return r
+
+func _btn(padre: Control, x: float, y: float, w: float, h: float, testo: String, cb: Callable, sf := PANNELLO2, dim := 18, attivo := true, bordo := CIANO) -> Button:
+	var b := Button.new()
+	b.text = testo
+	b.position = Vector2(x, y)
+	b.size = Vector2(w, h)
+	b.custom_minimum_size = Vector2(w, h)
+	b.clip_text = true
+	b.add_theme_font_override("font", font_m)
+	b.add_theme_font_size_override("font_size", dim)
+	b.add_theme_color_override("font_color", TESTO)
+	b.add_theme_color_override("font_hover_color", CIANO2)
+	b.add_theme_color_override("font_disabled_color", Color(0.45, 0.48, 0.6))
+	b.add_theme_stylebox_override("normal", _stile(sf, bordo, 2, 8))
+	b.add_theme_stylebox_override("hover", _stile(sf.lightened(0.12), CIANO2, 2, 8))
+	b.add_theme_stylebox_override("pressed", _stile(sf.darkened(0.2), CIANO2, 2, 8))
+	b.add_theme_stylebox_override("disabled", _stile(sf.darkened(0.4), Color(0.25, 0.28, 0.4), 2, 8))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.disabled = not attivo
+	b.pressed.connect(func():
+		rete.suono("tocca")
+		cb.call())
+	padre.add_child(b)
+	return b
+
+func _img(padre: Control, x: float, y: float, w: float, h: float, percorso: String, copri := true) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = load(percorso)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if copri else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.position = Vector2(x, y)
+	tr.size = Vector2(w, h)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	padre.add_child(tr)
+	return tr
+
+## esagono disegnato (per i pulsanti delle tecnologie e le decorazioni), niente simboli dei font
+class _Esagono extends Control:
+	var colore := Color.WHITE
+	var pieno := true
+	func _draw() -> void:
+		var c := size / 2.0
+		var r := minf(size.x, size.y) / 2.0 - 1.0
+		var pts := PackedVector2Array()
+		for i in 7:
+			var a := deg_to_rad(60.0 * i + 30.0)
+			pts.append(c + Vector2(cos(a), sin(a)) * r)
+		if pieno:
+			draw_colored_polygon(pts.slice(0, 6), colore)
+		draw_polyline(pts, colore.lightened(0.3), 2.0, true)
+
+func _esa(padre: Control, x: float, y: float, lato: float, col: Color, pieno := true) -> void:
+	var e := _Esagono.new()
+	e.position = Vector2(x, y)
+	e.size = Vector2(lato, lato)
+	e.colore = col
+	e.pieno = pieno
+	e.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	padre.add_child(e)
+
+func _sfondo(w: float, h: float) -> void:
+	var p := _pan(radice, 0, 0, w, h, NOTTE, NOTTE, 0, 0)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tr := _img(radice, 0, 0, w, h, "res://assets/img/sfondo_menu.webp" if w >= h else "res://assets/img/sfondo_verticale.webp")
+	tr.modulate = Color(0.62, 0.64, 0.78)
+
+# ---------------------------------------------------------------- menu
+
+func _menu(w: float, h: float) -> void:
+	_sfondo(w, h)
+	var pw := minf(620.0, w - 40)
+	var x0 := (w - pw) / 2
+	_lab(radice, 0, h * 0.08, w, "TIME AGENT", 86 if w > 1100 else 60, CIANO2, font_t, HORIZONTAL_ALIGNMENT_CENTER)
+	_lab(radice, 0, h * 0.08 + 112, w, "REBORN  ·  riscrivi la storia della galassia", 24, ORO, font_m, HORIZONTAL_ALIGNMENT_CENTER)
+	var y := h * 0.32
+	var voci := [
+		["Nuova partita", func():
+			scenario = scenario
+			_adatta_posti()
+			schermo = "nuova"
+			sporco = true, BTN_AZIONE],
+		["Tutorial guidato (gioca con gli Zytal)", _avvia_tutorial, PANNELLO2],
+		["Regolamento completo", func():
+			overlay = "regole"
+			sporco = true, PANNELLO2],
+		["Entra in una partita online", func():
+			schermo = "entra"
+			sporco = true, PANNELLO2],
+	]
+	if salvato != "":
+		voci.insert(0, ["Riprendi la partita salvata", _riprendi, BTN_FINE])
+	for v in voci:
+		_btn(radice, x0, y, pw, 62, v[0], v[1], v[2], 24)
+		y += 78
+	_lab(radice, 0, h - 44, w, "Time Agent di Thomas Lehmann (1992). Versione digitale Reborn per la ludoteca.", 16, GRIGIO, font_b, HORIZONTAL_ALIGNMENT_CENTER)
+
+func _nome_tipo(t: String) -> String:
+	return {"umano": "Tu (su questo schermo)", "ia": "Computer", "casa": "Online da casa"}.get(t, t)
+
+func _schermo_nuova(w: float, h: float) -> void:
+	_sfondo(w, h)
+	var pw := minf(1260.0, w - 30)
+	var ph := minf(900.0, h - 30)
+	var x0 := (w - pw) / 2
+	var y0 := (h - ph) / 2
+	var p := _pan(radice, x0, y0, pw, ph, PANNELLO, CIANO, 2, 12)
+	_lab(p, 0, 16, pw, "NUOVA PARTITA", 34, CIANO2, font_t, HORIZONTAL_ALIGNMENT_CENTER)
+	_lab(p, 30, 76, pw - 60, "Scenario", 20, ORO, font_m)
+	var y := 110.0
+	var cx := 30.0
+	var bw := (pw - 60 - 3 * 12) / 4.0
+	var i := 0
+	for k in D.ORDINE_SCENARI:
+		var sc: Dictionary = D.SCENARI[k]
+		var testo: String = sc["nome"].get_slice(":", 0)
+		if k.length() > 1:
+			testo = k + ": " + sc["nome"].get_slice(":", 1).strip_edges().replace(" (consigliato ai nuovi)", "")
+		_btn(p, cx + (i % 4) * (bw + 12), y + (i / 4) * 56, bw, 46, testo, func():
+			scenario = k
+			_adatta_posti()
+			sporco = true, BTN_AZIONE if scenario == k else PANNELLO2, 17)
+		i += 1
+	y += 120
+	_rtl(p, 30, y, pw - 60, 30, "[color=#ffd36b]%s[/color]" % D.SCENARI[scenario]["nome"], 19)
+	y += 44
+	_lab(p, 30, y, 300, "Giocatori", 20, ORO, font_m)
+	y += 34
+	var righe: int = posti_cfg.size()
+	var rh := minf(62.0, (ph - y - 150) / maxf(1, righe))
+	for j in righe:
+		var pc: Dictionary = posti_cfg[j]
+		var razze: Array = D.SCENARI[scenario]["giocatori"][j]
+		var rx := 30.0
+		for rr in razze:
+			var t := _img(p, rx, y + 4, rh - 8, rh - 8, "res://assets/img/ritratto_%s.webp" % D.RAZZE[rr])
+			rx += rh - 2
+		_lab(p, rx + 8, y + (rh - 26) / 2, 330, _nome_posto(j), 20, D.COLORE[razze[0]].lightened(0.2), font_m)
+		var ne := LineEdit.new()
+		ne.text = pc["nome"]
+		ne.placeholder_text = "nome (facoltativo)"
+		ne.max_length = 14
+		ne.position = Vector2(pw * 0.42, y + 6)
+		ne.size = Vector2(pw * 0.22, rh - 14)
+		ne.add_theme_font_size_override("font_size", 18)
+		var jj := j
+		ne.text_changed.connect(func(t): posti_cfg[jj]["nome"] = t)
+		p.add_child(ne)
+		var tb := pw * 0.3
+		_btn(p, pw - 30 - tb, y + 6, tb, rh - 14, _nome_tipo(pc["tipo"]), func():
+			var ordine := ["umano", "ia", "casa"]
+			posti_cfg[jj]["tipo"] = ordine[(ordine.find(posti_cfg[jj]["tipo"]) + 1) % 3]
+			sporco = true, BTN_AZIONE if pc["tipo"] == "umano" else (BTN_FINE if pc["tipo"] == "casa" else PANNELLO2), 17)
+		y += rh
+	var vel: String = ["lenta", "normale", "veloce"][[0.5, 1.0, 2.0].find(velocita)]
+	_btn(p, 30, ph - 76, 220, 56, "Indietro", func():
+		schermo = "menu"
+		sporco = true, PANNELLO2, 20)
+	_btn(p, 270, ph - 76, 300, 56, "Computer: velocità " + vel, func():
+		velocita = {0.5: 1.0, 1.0: 2.0, 2.0: 0.5}[velocita]
+		sporco = true, PANNELLO2, 17)
+	var online := false
+	for q in posti_cfg:
+		if q["tipo"] == "casa":
+			online = true
+	_btn(p, pw - 330, ph - 76, 300, 56, "Crea la stanza online" if online else "Inizia la partita", func():
+		if online:
+			_crea_stanza()
+		else:
+			tutorial = false
+			_nuova_partita(), BTN_AZIONE, 21)
+
+func _sala(w: float, h: float) -> void:
+	_sfondo(w, h)
+	var pw := minf(1000.0, w - 30)
+	var ph := minf(700.0, h - 30)
+	var p := _pan(radice, (w - pw) / 2, (h - ph) / 2, pw, ph, PANNELLO, CIANO, 2, 12)
+	_lab(p, 0, 16, pw, "STANZA " + (rete.codice if rete.codice != "" else "..."), 36, CIANO2, font_t, HORIZONTAL_ALIGNMENT_CENTER)
+	var y := 90.0
+	if not rete.web:
+		_rtl(p, 30, y, pw - 60, 60, "Il gioco online funziona nella versione web (nel browser).", 19)
+	else:
+		_rtl(p, 30, y, pw - 60, 60, "Manda questo link agli altri giocatori: [b]%s[/b]" % rete.url_casa, 19)
+		_btn(p, pw - 250, y + 56, 220, 44, "Copia il link", func():
+			rete.copia(rete.url_casa)
+			_banner("Link copiato."), PANNELLO2, 18)
+	y += 120
+	for i in posti_cfg.size():
+		var pc: Dictionary = posti_cfg[i]
+		var stato := ""
+		match pc["tipo"]:
+			"umano": stato = "tu, su questo schermo"
+			"ia": stato = "computer"
+			"casa": stato = ("collegato: " + str(stanza_posti[i]["nome"])) if stanza_posti.has(i) else "in attesa..."
+		var razze: Array = D.SCENARI[scenario]["giocatori"][i]
+		_lab(p, 40, y, pw * 0.45, _nome_posto(i), 20, D.COLORE[razze[0]].lightened(0.2), font_m)
+		_lab(p, pw * 0.5, y, pw * 0.45, stato, 19, VERDE if stanza_posti.has(i) else GRIGIO)
+		y += 40
+	var pronti := true
+	for i in posti_cfg.size():
+		if posti_cfg[i]["tipo"] == "casa" and not stanza_posti.has(i):
+			pronti = false
+	_btn(p, 30, ph - 76, 220, 56, "Annulla", func():
+		schermo = "nuova"
+		sporco = true, PANNELLO2, 20)
+	_btn(p, pw - 400, ph - 76, 370, 56, "Inizia la partita" if pronti else "Inizia (posti liberi al computer)", func():
+		for i in posti_cfg.size():
+			if posti_cfg[i]["tipo"] == "casa" and not stanza_posti.has(i):
+				posti_cfg[i]["tipo"] = "ia"
+		tutorial = false
+		_nuova_partita(), BTN_AZIONE, 19)
+
+func _entra(w: float, h: float) -> void:
+	_sfondo(w, h)
+	var pw := minf(620.0, w - 30)
+	var ph := 470.0
+	var p := _pan(radice, (w - pw) / 2, (h - ph) / 2, pw, ph, PANNELLO, CIANO, 2, 12)
+	_lab(p, 0, 16, pw, "PARTITA ONLINE", 32, CIANO2, font_t, HORIZONTAL_ALIGNMENT_CENTER)
+	var nome := LineEdit.new()
+	nome.placeholder_text = "Il tuo nome"
+	nome.text = ospite_nome
+	nome.max_length = 14
+	nome.position = Vector2(40, 100)
+	nome.size = Vector2(pw - 80, 52)
+	nome.add_theme_font_size_override("font_size", 24)
+	nome.text_changed.connect(func(t): ospite_nome = t)
+	p.add_child(nome)
+	var cod := LineEdit.new()
+	cod.placeholder_text = "CODICE"
+	cod.text = ospite_codice
+	cod.max_length = 4
+	cod.position = Vector2(40, 170)
+	cod.size = Vector2(pw - 80, 52)
+	cod.add_theme_font_size_override("font_size", 28)
+	cod.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cod.text_changed.connect(func(t): ospite_codice = t.to_upper())
+	p.add_child(cod)
+	var msg := "Scrivi il tuo nome e il codice di 4 lettere della stanza."
+	if ospite_stato == "seduto":
+		msg = "[color=#49e39a]Sei nella stanza: aspetta che chi l'ha creata cominci la partita.[/color]"
+	elif ospite_stato != "":
+		msg = "[color=#ff8a9a]%s[/color]" % ospite_stato
+	_rtl(p, 40, 240, pw - 80, 80, msg, 18, GRIGIO)
+	_btn(p, 40, ph - 90, 200, 56, "Indietro", func():
+		schermo = "menu"
+		ospite = false
+		sporco = true, PANNELLO2, 20)
+	_btn(p, pw - 280, ph - 90, 240, 56, "Entra", func():
+		if ospite_nome.strip_edges() == "" or ospite_codice.length() != 4:
+			ospite_stato = "Servono il nome e il codice di 4 lettere."
+			sporco = true
+			return
+		rete.salva("timeagent_nome", ospite_nome)
+		ospite = true
+		ospite_stato = "Mi collego..."
+		rete.entra(ospite_codice, ospite_nome.strip_edges(), -1)
+		sporco = true, BTN_AZIONE, 22)
+
+# ---------------------------------------------------------------- il tavolo
+
+func _partita(w: float, h: float) -> void:
+	var verticale := h > w
+	var sx := 300.0 if not verticale else w
+	var dx := 380.0 if not verticale else w
+	var alto := 58.0
+	var basso := 96.0
+	# barra in alto
+	var top := _pan(radice, 0, 0, w, alto, Color(0.03, 0.04, 0.12, 0.94), CIANO.darkened(0.4), 0, 0)
+	_lab(top, 14, 12, 260, "TIME AGENT", 26, CIANO2, font_t)
+	var fase_testo := _testo_fase()
+	_lab(top, 260, 15, w - 260 - 470, fase_testo, 19, ORO, font_m)
+	var bx := w - 456.0
+	for b in [["Vista", func():
+			var cicli := ["normale", "alto", "presente"]
+			var k: String = str(tavolo.get_meta("vista", "normale"))
+			var nuovo: String = cicli[(cicli.find(k) + 1) % 3]
+			tavolo.set_meta("vista", nuovo)
+			tavolo.vista(nuovo)], ["Regole", func():
+			overlay = "regole"
+			sporco = true], ["Consiglio", _consiglio], ["Menu", func():
+			overlay = "menu"
+			sporco = true]]:
+		_btn(top, bx, 9, 104, 40, b[0], b[1], PANNELLO2, 16)
+		bx += 112
+	if not replay.is_empty():
+		var rp := _pan(radice, (w - 520) / 2, alto + 10, 520, 64, PANNELLO, ORO, 2, 10)
+		_lab(rp, 16, 18, 300, "Replay: azione %d di %d" % [int(replay["i"]), replay["azioni"].size()], 19, ORO, font_m)
+		_btn(rp, 360, 10, 144, 44, "Esci", _chiudi_replay, BTN_FINE, 18)
+		return
+	if verticale:
+		_pannello_razze(radice, 0, alto, w, 170, true)
+		_pannello_destro(radice, 0, h - 430, w, 430)
+		_tecnologie(radice, 8, alto + 176, w - 16)
+		_diario(radice, 0, h - 430 - basso, w, basso)
+		return
+	_pannello_razze(radice, 0, alto, sx, h - alto - basso, false)
+	_pannello_destro(radice, w - dx, alto, dx, h - alto - basso)
+	_tecnologie(radice, sx + 10, alto + 8, w - sx - dx - 20)
+	_diario(radice, 0, h - basso, w, basso)
+
+func _testo_fase() -> String:
+	if R == null:
+		return ""
+	if bool(R.S["fine"]):
+		return "Turno %d  ·  la partita è finita" % int(R.S["turno"])
+	var cd := R.chi_decide()
+	var r := int(cd[0])
+	var nome: String = D.NOME_RAZZA[r] if r >= 0 else ""
+	var f: String = {"posto": "scelta dell'ordine di gioco", "opposizione": "dichiarazione di opposizione",
+		"qg:mantieni": "quartier generale (mantenere, comprare, ricercare)", "gioco:movimento": "movimento",
+		"gioco:scontri": "ricerca e combattimento", "gioco:modifiche": "modifiche a eventi e flussi"}.get(cd[1], cd[1])
+	return "Turno %d  ·  %s: %s" % [int(R.S["turno"]), nome, f]
+
+func _tecnologie(padre: Control, x: float, y: float, w: float) -> void:
+	var st := R.stato_attuale()
+	var bw := (w - 6 * 6) / 7.0
+	for t in 7:
+		var on := bool(st["t%d" % t])
+		var c := _pan(padre, x + t * (bw + 6), y, bw, 40, Color(0.03, 0.04, 0.12, 0.88), D.TEC_COLORE[t] if on else Color("#3a3f5a"), 2, 8)
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_esa(c, 6, 8, 24, D.TEC_COLORE[t] if on else Color("#3a3f5a"), on)
+		_lab(c, 34, 2, bw - 38, D.TEC_BREVE[t], 14, TESTO if on else GRIGIO, font_m)
+		_lab(c, 34, 19, bw - 38, "collegata" if on else "scollegata", 12, VERDE if on else ROSSO)
+		var tt := t
+		var bt := Button.new()
+		bt.flat = true
+		bt.size = c.size
+		bt.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		bt.pressed.connect(func():
+			overlay = "scheda"
+			overlay_dati = {"tec": tt}
+			sporco = true)
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		c.add_child(bt)
+
+func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, orizzontale: bool) -> void:
+	var p := _pan(padre, x, y, w, h, PANNELLO, CIANO.darkened(0.5), 0, 0)
+	var ordine: Array = R.S["ordine"] if not R.S["ordine"].is_empty() else R.S["razze"]
+	var n := ordine.size()
+	var att := R.razza_attiva()
+	var deci := int(R.chi_decide()[0])
+	var rh := (h - 12) / n if not orizzontale else h - 12
+	var cw := w - 12 if not orizzontale else (w - 12) / n
+	for i in n:
+		var r: int = ordine[i]
+		var bx := 6.0 if not orizzontale else 6 + i * cw
+		var by := 6.0 + i * rh if not orizzontale else 6.0
+		var bordo: Color = D.COLORE[r] if r == deci else (D.COLORE[r].darkened(0.5) if r == att else Color("#252b4a"))
+		var c := _pan(p, bx, by, cw - 4, rh - 6, Color(0.04, 0.05, 0.14, 0.95), bordo, 3 if r == deci else 1, 8)
+		var lato := minf(rh - 16, 84.0)
+		_img(c, 6, 5, lato, rh - 16, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
+		var tx := lato + 14
+		var tw := cw - tx - 12
+		_lab(c, tx, 2, tw, D.NOME_RAZZA[r] + ("  (%d°)" % (i + 1) if not R.S["ordine"].is_empty() else ""), 18, D.COLORE[r].lightened(0.2), font_m)
+		_lab(c, tx, 24, tw, "PV %d   RP %d" % [R.pv(r), R.rp(r)], 17, TESTO, font_m)
+		var nel_p := 0
+		var nel_pas := 0
+		for u in R.S["unita"]:
+			if int(u["r"]) == r:
+				if int(u["pos"]) == Regole.PRESENTE:
+					nel_p += 1
+				else:
+					nel_pas += 1
+		if rh > 82:
+			_lab(c, tx, 46, tw, "Crediti %d   Macchine %d/%d" % [int(R.S["cr"][r]), R.tm_libere(r), int(R.S["tm"][r])], 15, ORO)
+			_lab(c, tx, 66, tw, "Presente %d   Passato %d" % [nel_p, nel_pas], 15, GRIGIO)
+		var gi: Dictionary = R.S["gioc"][R.giocatore_di(r)]
+		if rh > 104:
+			_lab(c, tx, 86, tw, ("%s, " % gi["nome"] if str(gi["nome"]) != "" else "") + {"umano": "umano", "ia": "computer", "casa": "online"}.get(gi["tipo"], ""), 14, GRIGIO)
+		var rr := r
+		var bt := Button.new()
+		bt.flat = true
+		bt.position = Vector2.ZERO
+		bt.size = c.size
+		bt.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		bt.pressed.connect(func():
+			overlay = "carta"
+			overlay_dati = {"r": rr}
+			sporco = true)
+		c.add_child(bt)
+
+func _diario(padre: Control, x: float, y: float, w: float, h: float) -> void:
+	var p := _pan(padre, x, y, w, h, Color(0.03, 0.04, 0.12, 0.94), CIANO.darkened(0.5), 0, 0)
+	var righe: Array = R.S["diario"]
+	var ultimi := righe.slice(maxi(0, righe.size() - 3))
+	var testo := ""
+	for l in ultimi:
+		testo += str(l) + "\n"
+	_rtl(p, 14, 6, w * 0.64, h - 10, testo.strip_edges(), 16, GRIGIO)
+	var dx := w * 0.66
+	_rtl(p, dx, 6, w - dx - 14, h - 10, ("[color=#ffd36b]%s[/color]" % dadi_ultimi) if dadi_ultimi != "" else "", 16)
+
+# ---------------------------------------------------------------- pannello delle azioni
+
+func _pannello_destro(padre: Control, x: float, y: float, w: float, h: float) -> void:
+	var p := _pan(padre, x, y, w, h, PANNELLO, CIANO.darkened(0.5), 0, 0)
+	var cw := w - 28
+	var cd := R.chi_decide()
+	var r := int(cd[0])
+	var yy := 12.0
+	if bool(R.S["fine"]):
+		_lab(p, 14, yy, cw, "PARTITA FINITA", 24, ORO, font_t)
+		_btn(p, 14, yy + 50, cw, 50, "Risultati", func():
+			overlay = "fine"
+			sporco = true, BTN_AZIONE, 19)
+		yy += 120
+		_info_nodo(p, 14, yy, cw, h - yy - 10)
+		return
+	var mio := _io_decido()
+	var chi: String = D.NOME_RAZZA[r] if r >= 0 else ""
+	_lab(p, 14, yy, cw, chi.to_upper(), 24, D.COLORE[r].lightened(0.2) if r >= 0 else TESTO, font_t)
+	yy += 38
+	if not mio:
+		var att := "Sta decidendo il computer..." if tipo_razza(r) == "ia" else "Aspetta: decide %s." % R.nome_giocatore(R.giocatore_di(r))
+		if ospite and inviato:
+			att = "Mossa inviata, aspetto la risposta..."
+		_rtl(p, 14, yy, cw, 60, att, 18, GRIGIO)
+		yy += 66
+		_info_nodo(p, 14, yy, cw, h - yy - 10)
+		return
+	var fine_y := h - 64.0
+	match cd[1]:
+		"posto":
+			_rtl(p, 14, yy, cw, 185, "Hai meno PV di chi non ha ancora scelto: decidi in che posizione giocare questo turno. Di solito conviene giocare [b]tardi[/b] (vedi cosa fanno gli altri); gioca [b]presto[/b] se puoi chiudere la partita in testa o eliminare operativi nemici prima che agiscano.", 17)
+			yy += 130
+			var liberi: Array = R.S["posti_liberi"]
+			var bw := (cw - 10) / 3.0
+			var i := 0
+			for q in liberi:
+				var qq := int(q)
+				_btn(p, 14 + (i % 3) * (bw + 5), yy + (i / 3) * 54, bw, 46, "%d°" % (qq + 1), func(): _manda({"a": "posto", "r": r, "p": qq}), BTN_AZIONE, 20)
+				i += 1
+		"opposizione":
+			var q := R.richiesta_opposizione()
+			var n := int(q[0])
+			sel_nodo = n
+			_rtl(p, 14, yy, cw, 150, "[b]%s[/b] ha operativi in [b]%s[/b], dove ci sono anche i tuoi. Ti opponi? Se ti opponi, non potrà alterare l'evento né ruotare la tessera finché non avrà eliminato tutti i tuoi operativi qui. La risposta vale per tutti i tuoi operativi in questa tessera." % [D.NOME_RAZZA[R.razza_attiva()], R.nome_nodo(n)], 17)
+			yy += 160
+			_btn(p, 14, yy, cw / 2 - 5, 52, "Mi oppongo", func(): _manda({"a": "opp", "n": n, "r": r, "si": true}), Color("#7a1f3a"), 19)
+			_btn(p, 14 + cw / 2 + 5, yy, cw / 2 - 5, 52, "Non mi oppongo", func(): _manda({"a": "opp", "n": n, "r": r, "si": false}), PANNELLO2, 19)
+			yy += 66
+		"qg:mantieni":
+			yy = _pannello_qg(p, yy, cw, r)
+			_btn(p, 14, fine_y, cw, 52, "Fine quartier generale", func():
+				sel_unita = -1
+				tavolo.scelta_id = -1
+				_manda({"a": "fine_qg"}), BTN_FINE, 19)
+			fine_y -= 8
+		"gioco:movimento":
+			yy = _pannello_movimento(p, yy, cw, r)
+			_btn(p, 14, fine_y, cw, 52, "Fine movimento", func():
+				sel_unita = -1
+				tavolo.scelta_id = -1
+				_manda({"a": "fine_mov"}), BTN_FINE, 19)
+		"gioco:scontri":
+			yy = _pannello_scontri(p, yy, cw, r)
+			_btn(p, 14, fine_y, cw, 52, "Fine ricerca e scontri", func(): _manda({"a": "fine_scontri"}), BTN_FINE, 19)
+		"gioco:modifiche":
+			yy = _pannello_modifiche(p, yy, cw, r)
+			_btn(p, 14, fine_y, cw, 52, "Fine turno (aggiorna i punti)", func(): _manda({"a": "fine_turno"}), BTN_FINE, 19)
+	if consiglio != "":
+		_rtl(p, 14, fine_y - 70, cw, 66, "[color=#ffd36b]%s[/color]" % consiglio, 16)
+	_evidenzia(r, cd[1])
+
+func _pannello_qg(p: Control, yy: float, cw: float, r: int) -> float:
+	_rtl(p, 14, yy, cw, 66, "Crediti [b]%d[/b]   Macchine libere [b]%d[/b] su %d%s" % [int(R.S["cr"][r]), R.tm_libere(r), int(R.S["tm"][r]),
+		("   Ricerche rimaste con la macchina in uso: %d" % int(R.S["ric_resto"][r])) if int(R.S["ric_resto"][r]) > 0 else ""], 17)
+	yy += 44
+	var bw := (cw - 10) / 3.0
+	_btn(p, 14, yy, bw, 46, "Macchina 25", func(): _manda({"a": "compra", "c": "macchina"}), BTN_AZIONE, 16, int(R.S["cr"][r]) >= 25)
+	_btn(p, 19 + bw, yy, bw, 46, "Agente 3", func(): _manda({"a": "compra", "c": "agente"}), BTN_AZIONE, 16, int(R.S["cr"][r]) >= 3)
+	_btn(p, 24 + 2 * bw, yy, bw, 46, "Squadra 5", func(): _manda({"a": "compra", "c": "squadra"}), BTN_AZIONE, 16, int(R.S["cr"][r]) >= 5)
+	yy += 56
+	_rtl(p, 14, yy, cw, 70, "[b]Ricerca:[/b] tocca una tessera coperta per guardarla (1 credito; ogni macchina del tempo usata permette di guardarne fino a 3).", 16, GRIGIO)
+	yy += 70
+	# operativi nel passato: mantenere o richiamare
+	var nel := []
+	for u in R.S["unita"]:
+		if int(u["r"]) == r and int(u["pos"]) != Regole.PRESENTE:
+			nel.append(u)
+	if not nel.is_empty():
+		_lab(p, 14, yy, cw, "Operativi nel passato", 18, ORO, font_m)
+		yy += 28
+		var max_righe := int((p.size.y - yy - 160) / 40)
+		for i in mini(nel.size(), max_righe):
+			var u: Dictionary = nel[i]
+			var id := int(u["id"])
+			var mant := bool(u["mant"])
+			_lab(p, 14, yy + 8, cw - 150, ("Agente" if int(u["t"]) == 0 else "Squadra") + " in " + _breve_nodo(int(u["pos"])), 16, TESTO)
+			_btn(p, cw - 126, yy, 140, 36, "Mantenuto" if mant else "Richiamato", func(): _manda({"a": "mantieni", "u": id, "si": not mant}), BTN_AZIONE if mant else Color("#5a2340"), 15, mant or R.tm_libere(r) > 0)
+			yy += 40
+		if nel.size() > max_righe:
+			_lab(p, 14, yy, cw, "e altri %d (toccali sul tavolo)" % (nel.size() - max_righe), 15, GRIGIO)
+			yy += 26
+	_info_nodo(p, 14, yy + 6, cw, p.size.y - yy - 140)
+	return yy
+
+func _breve_nodo(n: int) -> String:
+	if n >= Regole.INV:
+		return "invenzione " + D.TEC_BREVE[n - Regole.INV]
+	var e := R.evento_di(n)
+	if R.scoperta(n) and e != "":
+		return "%s (%s)" % [D.EVENTI[e]["breve"], T.ESAGONI[n]["sub"]]
+	return "zona " + str(T.ESAGONI[n]["sub"])
+
+func _pannello_movimento(p: Control, yy: float, cw: float, r: int) -> float:
+	_rtl(p, 14, yy, cw, 46, "Crediti [b]%d[/b]   Macchine libere [b]%d[/b]" % [int(R.S["cr"][r]), R.tm_libere(r)], 17)
+	yy += 34
+	if sel_unita < 0:
+		_rtl(p, 14, yy, cw, 110, "Scegli un operativo (qui sotto o sul tavolo): [b]nel presente[/b] lo mandi nel passato con una macchina del tempo, pagando il costo della colonna (+5 per le squadre); [b]nel passato[/b] lo sposti gratis lungo i flussi di una tecnologia.", 16, GRIGIO)
+		yy += 112
+		var miei := []
+		for u in R.S["unita"]:
+			if int(u["r"]) == r and not bool(u["mossa"]):
+				miei.append(u)
+		var bw := (cw - 8) / 2.0
+		var k := 0
+		var max_b := int((p.size.y - yy - 330) / 44) * 2
+		for u in miei:
+			if k >= max_b:
+				break
+			var id := int(u["id"])
+			var dove := "presente" if int(u["pos"]) == Regole.PRESENTE else _breve_nodo(int(u["pos"]))
+			_btn(p, 14 + (k % 2) * (bw + 8), yy + (k / 2) * 44, bw, 38, "%s: %s" % ["Agente" if int(u["t"]) == 0 else "Squadra", dove], func():
+				sel_unita = id
+				tavolo.scelta_id = id
+				if int(R.unita(id)["pos"]) != Regole.PRESENTE:
+					sel_nodo = int(R.unita(id)["pos"])
+				tavolo.aggiorna(vista)
+				sporco = true, BTN_AZIONE, 14)
+			k += 1
+		yy += ((k + 1) / 2) * 44 + 6
+	else:
+		var u := R.unita(sel_unita)
+		var v: Array = D.valori(r, int(u["t"]))
+		_rtl(p, 14, yy, cw, 70, "[b]%s %s[/b]   ricerca %d, nascondersi %d, attacco %d, difesa %d" % [("Agente" if int(u["t"]) == 0 else "Squadra"), D.NOME_RAZZA[r], v[0], v[1], v[2], v[3]], 16)
+		yy += 54
+		if int(u["pos"]) == Regole.PRESENTE:
+			_rtl(p, 14, yy, cw, 80, "Tocca la tessera di destinazione: il costo è scritto ai lati del cono (colonna)%s. Se la tessera è coperta si gira e l'operativo si ferma lì." % (", +5 per la squadra" if int(u["t"]) == 1 else ""), 16, GRIGIO)
+		elif bool(u["mossa"]):
+			_rtl(p, 14, yy, cw, 60, "Questo operativo si è già mosso in questo turno.", 16, GRIGIO)
+		else:
+			var dd := R.destinazioni(sel_unita)
+			_rtl(p, 14, yy, cw, 80, "Mete raggiungibili lungo i flussi: %d (illuminate del colore della tecnologia). Tocca una meta." % dd.size(), 16, GRIGIO)
+		yy += 80
+		_btn(p, 14, yy, cw, 40, "Annulla la scelta", func():
+			sel_unita = -1
+			tavolo.scelta_id = -1
+			tavolo.aggiorna(vista)
+			sporco = true, PANNELLO2, 16)
+		yy += 50
+	_info_nodo(p, 14, yy, cw, p.size.y - yy - 140)
+	return yy
+
+func _pannello_scontri(p: Control, yy: float, cw: float, r: int) -> float:
+	var nodi := []
+	for n in R.nodi_attivi(r):
+		for u in R.unita_in(n):
+			if not R.stessa_squadra(int(u["r"]), r):
+				nodi.append(n)
+				break
+	if nodi.is_empty():
+		_rtl(p, 14, yy, cw, 60, "Non ci sono operativi di altre razze nelle tessere dove sei: niente da cercare.", 17, GRIGIO)
+		return yy + 60
+	if not nodi.has(sel_nodo):
+		sel_nodo = nodi[0]
+	var bw := (cw - 8) / 2.0
+	var i := 0
+	for n in nodi:
+		var nn: int = n
+		_btn(p, 14 + (i % 2) * (bw + 8), yy + (i / 2) * 44, bw, 38, _breve_nodo(nn), func():
+			sel_nodo = nn
+			sporco = true, BTN_AZIONE if nn == sel_nodo else PANNELLO2, 15)
+		i += 1
+	yy += ((i + 1) / 2) * 44 + 6
+	var n := sel_nodo
+	var cercato: bool = R.S["scontri"].has("cercato_%d" % n)
+	if not cercato:
+		_rtl(p, 14, yy, cw, 70, "Ogni tuo operativo qui cerca ogni operativo nemico: ricerca + dado contro nascondersi + dado (riesce se è maggiore o uguale).", 16, GRIGIO)
+		yy += 70
+		_btn(p, 14, yy, cw, 48, "Cerca in questa tessera", func(): _manda({"a": "cerca", "n": n}), BTN_AZIONE, 18)
+		return yy + 56
+	var miei := R.unita_in(n, r)
+	var nemici := []
+	for u in R.unita_in(n):
+		if int(u["r"]) != r and bool(u["scop"]):
+			nemici.append(u)
+	if nemici.is_empty():
+		_rtl(p, 14, yy, cw, 50, "Nessun nemico scoperto qui.", 17, GRIGIO)
+		return yy + 50
+	_rtl(p, 14, yy, cw, 50, "Attacco + dado contro difesa + dado: se superi distruggi, se pareggi muoiono entrambi.", 15, GRIGIO)
+	yy += 46
+	var max_r := int((p.size.y - yy - 80) / 46)
+	var k := 0
+	for a in miei:
+		for dfn in nemici:
+			if k >= max_r:
+				break
+			var aid := int(a["id"])
+			var did := int(dfn["id"])
+			if not R.puo_attaccare(aid, did):
+				continue
+			var pr := ia._prob(D.valori(r, int(a["t"]))[2], D.valori(int(dfn["r"]), int(dfn["t"]))[3])
+			var opp := " (si oppone)" if R.si_oppone(n, int(dfn["r"])) else ""
+			_btn(p, 14, yy, cw, 40, "%s contro %s %s%s: %d%%" % [("agente" if int(a["t"]) == 0 else "squadra"), ("agente" if int(dfn["t"]) == 0 else "squadra"), D.NOME_RAZZA[int(dfn["r"])], opp, int(pr[0] * 100)],
+				func(): _manda({"a": "attacca", "att": aid, "dif": did}), Color("#6a1f35"), 15)
+			yy += 46
+			k += 1
+	return yy
+
+func _pannello_modifiche(p: Control, yy: float, cw: float, r: int) -> float:
+	_rtl(p, 14, yy, cw, 40, "Crediti [b]%d[/b]" % int(R.S["cr"][r]), 17)
+	yy += 32
+	var nodi := R.nodi_attivi(r)
+	if nodi.is_empty():
+		_rtl(p, 14, yy, cw, 60, "Non hai operativi nel passato: puoi solo chiudere il turno.", 17, GRIGIO)
+		return yy + 60
+	if not nodi.has(sel_nodo):
+		sel_nodo = nodi[0]
+	var bw := (cw - 8) / 2.0
+	var i := 0
+	for n in nodi:
+		var nn: int = n
+		var ok := R.puo_alterare(nn) == ""
+		_btn(p, 14 + (i % 2) * (bw + 8), yy + (i / 2) * 42, bw, 36, _breve_nodo(nn), func():
+			sel_nodo = nn
+			sporco = true, BTN_AZIONE if nn == sel_nodo else (PANNELLO2 if ok else Color("#3a1a2a")), 14)
+		i += 1
+		if i >= 8:
+			break
+	yy += ((i + 1) / 2) * 42 + 6
+	var n := sel_nodo
+	var motivo := R.puo_alterare(n)
+	if motivo != "":
+		_rtl(p, 14, yy, cw, 50, "Qui non puoi modificare: " + motivo + ".", 16, ROSSO)
+		return yy + 50
+	var gia: Dictionary = R.S["alt"].get(str(n), {})
+	var costo := R.costo_alterazione(n)
+	if costo >= 0:
+		var invertito: bool = bool(R.S["inv_orig"][n - Regole.INV]) if n >= Regole.INV else bool(R.S["tess"][n]["inv"])
+		var effetto := _effetto_testo(n, true, 0, r)
+		_btn(p, 14, yy, cw, 46, "%s (%d crediti)" % ["Ripristina" if invertito else "Inverti", costo], func(): _manda({"a": "altera", "n": n}), Color("#7a1f3a") if not invertito else Color("#1f6a4a"), 17,
+			not gia.has("ev") and int(R.S["cr"][r]) >= costo)
+		yy += 50
+		_rtl(p, 14, yy, cw, 48, effetto, 14, GRIGIO)
+		yy += 50
+	if n < Regole.INV:
+		_lab(p, 14, yy, cw, "Ruota la tessera (3 crediti, una volta per turno)", 16, ORO, font_m)
+		yy += 26
+		var rbw := (cw - 16) / 5.0
+		for g in [1, 2, 3, 4, 5]:
+			var gg: int = g
+			_btn(p, 14 + (g - 1) * (rbw + 4), yy, rbw, 40, "%d°" % (gg * 60), func(): _manda({"a": "ruota", "n": n, "g": gg}), BTN_AZIONE, 15, R.puo_ruotare(n) == "")
+		yy += 46
+		var anteprime := ""
+		for g in [1, 2, 3, 4, 5]:
+			var t := _effetto_testo(n, false, g, r, true)
+			if t != "":
+				anteprime += "[b]%d°[/b] %s\n" % [g * 60, t]
+		_rtl(p, 14, yy, cw, minf(130, p.size.y - yy - 80), anteprime if anteprime != "" else "Nessuna rotazione cambia i collegamenti delle tecnologie.", 13, GRIGIO)
+	return yy
+
+## che cosa cambierebbe: tecnologie che si collegano/scollegano e PV della razza
+func _effetto_testo(n: int, alterare: bool, giri: int, r: int, solo_tec := false) -> String:
+	var prima := R.stato_attuale()
+	var ia2 := IA.new(R)
+	ia2.r = r
+	# simulazione temporanea
+	var st_prima := {}
+	if n >= Regole.INV:
+		R.S["inv_orig"][n - Regole.INV] = not bool(R.S["inv_orig"][n - Regole.INV])
+	else:
+		st_prima = R.S["tess"][n].duplicate()
+		if alterare:
+			R.S["tess"][n]["inv"] = not bool(R.S["tess"][n]["inv"])
+		R.S["tess"][n]["rot"] = posmod(int(R.S["tess"][n]["rot"]) + giri, 6)
+	var dopo := R.stato_attuale()
+	if n >= Regole.INV:
+		R.S["inv_orig"][n - Regole.INV] = not bool(R.S["inv_orig"][n - Regole.INV])
+	else:
+		R.S["tess"][n]["inv"] = st_prima["inv"]
+		R.S["tess"][n]["rot"] = st_prima["rot"]
+	var parti := []
+	for t in 7:
+		var k := "t%d" % t
+		if bool(prima[k]) != bool(dopo[k]):
+			parti.append("%s si %s" % [D.TEC_BREVE[t], "collega" if dopo[k] else "scollega"])
+	if solo_tec:
+		return ", ".join(parti)
+	var pv_razze := []
+	for rr in R.S["razze"]:
+		var dpv := Regole.punti_da(dopo, rr, "pv") - Regole.punti_da(prima, rr, "pv")
+		if dpv != 0:
+			pv_razze.append("%s %+d" % [D.SIGLA[rr], dpv])
+	var s := "PV: " + (", ".join(pv_razze) if not pv_razze.is_empty() else "nessun cambio")
+	if not parti.is_empty():
+		s += ". " + ", ".join(parti)
+	return s + "."
+
+## scheda della tessera scelta: evento, costo ed effetti sulle razze
+func _info_nodo(p: Control, x: float, y: float, w: float, h: float) -> void:
+	if h < 80 or sel_nodo == -999 or sel_nodo == Regole.PRESENTE:
+		return
+	var n := sel_nodo
+	var box := _pan(p, x, y, w, minf(h, 230), Color(0.07, 0.09, 0.22, 0.95), VIOLA, 1, 8)
+	var testo := ""
+	if n >= Regole.INV:
+		var t := n - Regole.INV
+		testo = "[b]Invenzione originale: %s[/b]\nCosto per invertirla: %d. Se è invertita, la tecnologia può restare collegata solo grazie alle invenzioni secondarie.\nZone: %s." % [D.TEC_NOME[t], D.INV_COSTO[t], ", ".join(D.TEC_ZONE[t].map(func(z): return str(z)))]
+	elif not R.scoperta(n) and not (vista >= 0 and R.conosce(vista, n)):
+		var ev := []
+		for k in D.EVENTI:
+			if D.EVENTI[k]["sub"] == T.ESAGONI[n]["sub"]:
+				ev.append(D.EVENTI[k]["nome"])
+		testo = "[b]Tessera coperta, zona %s[/b]\nViaggio dal presente: %d crediti (agente), %d (squadra).\nEventi di questa zona: %s." % [T.ESAGONI[n]["sub"], R.costo_viaggio(n, 0), R.costo_viaggio(n, 1), ", ".join(ev) if not ev.is_empty() else "nessuno"]
+	else:
+		var c := R.cosa(n)
+		var nota := "" if R.scoperta(n) else " (la conosci: è ancora coperta)"
+		if c.begins_with("ev:"):
+			var e: Dictionary = D.EVENTI[c.substr(3)]
+			var eff := []
+			for rr in R.S["razze"]:
+				var dp := -int(e["pv"][rr])
+				var dr := -int(e["rp"][rr])
+				if dp != 0 or dr != 0:
+					eff.append("%s PV %+d RP %+d" % [D.SIGLA[rr], dp, dr])
+			testo = "[b]%s[/b]%s\nZona %s, costo %d. %s\nSe invertito: %s." % [e["nome"], nota, T.ESAGONI[n]["sub"], e["costo"], "[color=#ff4d6d]È invertito.[/color]" if bool(R.S["tess"][n]["inv"]) else "", "; ".join(eff)]
+		elif c.begins_with("inv:"):
+			var t2 := R.invenzione_di(n)
+			testo = "[b]%s, invenzione secondaria[/b]%s\nZona %s, costo per invertirla %d. Fa partire i flussi di %s da questa tessera." % [D.TEC_NOME[t2], nota, T.ESAGONI[n]["sub"], D.INV2_COSTO[t2], D.TEC_NOME[t2]]
+		else:
+			testo = "[b]Tessera senza eventi[/b]%s\nZona %s: serve solo per i flussi delle tecnologie." % [nota, T.ESAGONI[n]["sub"]]
+		testo += "\nViaggio: %d crediti (agente), %d (squadra)." % [R.costo_viaggio(n, 0), R.costo_viaggio(n, 1)]
+	var ops := []
+	for u in R.unita_in(n):
+		ops.append("%s %s%s" % [D.NOME_RAZZA[int(u["r"])], "agente" if int(u["t"]) == 0 else "squadra", " (scoperto)" if bool(u["scop"]) else ""])
+	if not ops.is_empty():
+		testo += "\nOperativi: " + ", ".join(ops) + "."
+	_rtl(box, 10, 6, w - 20, box.size.y - 10, testo, 14)
+	var scheda := {}
+	if n >= Regole.INV:
+		scheda = {"tec": n - Regole.INV}
+	elif R.scoperta(n) or (vista >= 0 and R.conosce(vista, n)):
+		var cc := R.cosa(n)
+		if cc.begins_with("ev:"):
+			scheda = {"ev": cc.substr(3)}
+		elif cc.begins_with("inv:"):
+			scheda = {"tec": R.invenzione_di(n)}
+	if not scheda.is_empty() and box.size.y > 60:
+		_btn(box, w - 104, box.size.y - 42, 96, 34, "Scheda", func():
+			overlay = "scheda"
+			overlay_dati = scheda
+			sporco = true, BTN_AZIONE, 15)
+
+func _evidenzia(r: int, fase: String) -> void:
+	var ev := {}
+	if sel_nodo != -999 and sel_nodo != Regole.PRESENTE:
+		ev[sel_nodo] = ORO
+	if fase == "gioco:movimento" and sel_unita >= 0:
+		var u := R.unita(sel_unita)
+		if not u.is_empty():
+			if int(u["pos"]) == Regole.PRESENTE:
+				for h in T.ESAGONI.size():
+					if R.puo_inviare(sel_unita, h) == "":
+						ev[h] = CIANO.darkened(0.2)
+			else:
+				var dd := R.destinazioni(sel_unita)
+				for k in dd:
+					ev[int(k)] = D.TEC_COLORE[int(dd[k][0])]
+	elif fase == "opposizione":
+		var q := R.richiesta_opposizione()
+		if not q.is_empty():
+			ev[int(q[0])] = ROSSO
+	tavolo.evidenzia(ev)
+
+# ---------------------------------------------------------------- finestre sopra il tavolo
+
+func _finestra(w: float, h: float, pw: float, ph: float, titolo: String) -> Panel:
+	var velo := _pan(radice, 0, 0, w, h, Color(0, 0, 0.02, 0.6), Color(0, 0, 0, 0), 0, 0)
+	pw = minf(pw, w - 20)
+	ph = minf(ph, h - 20)
+	var p := _pan(radice, (w - pw) / 2, (h - ph) / 2, pw, ph, Color(0.04, 0.05, 0.15, 0.98), CIANO, 2, 14)
+	_lab(p, 0, 14, pw, titolo, 28, CIANO2, font_t, HORIZONTAL_ALIGNMENT_CENTER)
+	return p
+
+func _overlay(w: float, h: float) -> void:
+	match overlay:
+		"regole":
+			_regole(w, h)
+		"carta":
+			var r := int(overlay_dati["r"])
+			var velo := _pan(radice, 0, 0, w, h, Color(0, 0, 0.02, 0.75), Color(0, 0, 0, 0), 0, 0)
+			var cw := minf(w - 40, (h - 120) * 1.5)
+			var ch := cw / 1.5
+			_img(radice, (w - cw) / 2, (h - ch) / 2 - 30, cw, ch, "res://assets/img/carta_%s.webp" % D.RAZZE[r], false)
+			_btn(radice, (w - 240) / 2, (h + ch) / 2 - 10, 240, 52, "Chiudi", func():
+				overlay = ""
+				sporco = true, PANNELLO2, 20)
+		"menu":
+			var p := _finestra(w, h, 560, 440, "MENU")
+			var y := 80.0
+			for v in [["Torna alla partita", func():
+					overlay = ""
+					sporco = true], ["Regolamento", func():
+					overlay = "regole"
+					sporco = true], ["Esci al menu principale (la partita resta salvata)", func():
+					overlay = ""
+					schermo = "menu"
+					R = null
+					ospite = false
+					sporco = true]]:
+				_btn(p, 30, y, 500, 58, v[0], v[1], PANNELLO2, 19)
+				y += 72
+			var vel: String = ["lenta", "normale", "veloce"][[0.5, 1.0, 2.0].find(velocita)]
+			_btn(p, 30, y, 500, 58, "Velocità del computer: " + vel, func():
+				velocita = {0.5: 1.0, 1.0: 2.0, 2.0: 0.5}[velocita]
+				sporco = true, PANNELLO2, 19)
+		"tutorial":
+			var pw := minf(760.0, w - 40)
+			var p := _pan(radice, (w - pw) / 2, h - 420, pw, 300, Color(0.05, 0.06, 0.18, 0.97), ORO, 2, 12)
+			_lab(p, 20, 12, pw - 40, "TUTORIAL", 22, ORO, font_t)
+			_rtl(p, 20, 50, pw - 40, 190, tut_testo, 17)
+			_btn(p, pw - 220, 246, 200, 44, "Ho capito", func():
+				overlay = ""
+				sporco = true, BTN_AZIONE, 18)
+		"fine":
+			_fine(w, h)
+		"scheda":
+			_scheda(w, h)
+
+## scheda Reborn di un evento o di una tecnologia: illustrazione, zona, costo, effetti per razza, storia
+func _scheda(w: float, h: float) -> void:
+	var velo := _pan(radice, 0, 0, w, h, Color(0, 0, 0.02, 0.72), Color(0, 0, 0, 0), 0, 0)
+	var pw := minf(1000.0, w - 30)
+	var ph := minf(790.0, h - 30)
+	var ev: String = overlay_dati.get("ev", "")
+	var t := int(overlay_dati.get("tec", -1))
+	var col: Color = Color("#ffd36b") if ev != "" else D.TEC_COLORE[t]
+	var p := _pan(radice, (w - pw) / 2, (h - ph) / 2, pw, ph, Color(0.03, 0.04, 0.12, 0.99), col, 3, 16)
+	var ih := minf(pw * 0.5, ph * 0.46)
+	var im := _img(p, 3, 3, pw - 6, ih, "res://assets/img/ev_%s.webp" % ev if ev != "" else "res://assets/img/tec_%d.webp" % t)
+	var tit := _pan(p, 30, ih - 34, pw - 60, 58, Color(0.02, 0.03, 0.1, 0.94), col, 2, 10)
+	_lab(tit, 0, 12, pw - 60, (D.EVENTI[ev]["nome"] if ev != "" else D.TEC_NOME[t]).to_upper(), 26, TESTO, font_t, HORIZONTAL_ALIGNMENT_CENTER)
+	var y := ih + 36
+	var sotto := ""
+	var storia := ""
+	var righe := []
+	if ev != "":
+		var e: Dictionary = D.EVENTI[ev]
+		sotto = "EVENTO GALATTICO  ·  zona %s  ·  costo per invertirlo o ripristinarlo: %d crediti" % [e["sub"], e["costo"]]
+		storia = Testi.EVENTO_TESTO.get(ev, "")
+		for r in 6:
+			var dp := -int(e["pv"][r])
+			var dr := -int(e["rp"][r])
+			righe.append([r, dp, dr])
+	else:
+		sotto = "TECNOLOGIA  ·  invenzione originale: costo %d  ·  invenzione secondaria: costo %d" % [D.INV_COSTO[t], D.INV2_COSTO[t]]
+		storia = Testi.TEC_TESTO[t]
+		for r in 6:
+			righe.append([r, -int(D.TEC_PV[t][r]), -int(D.TEC_RP[t][r])])
+	_lab(p, 30, y, pw - 60, sotto, 16, col, font_m)
+	y += 30
+	_lab(p, 30, y, pw - 60, "Se %s:" % ("viene invertito" if ev != "" else "si scollega"), 16, GRIGIO)
+	y += 26
+	var cw := (pw - 60) / 6.0
+	for i in 6:
+		var rr: int = righe[i][0]
+		var c := _pan(p, 30 + i * cw, y, cw - 8, 92, Color(0.05, 0.07, 0.18, 0.95), D.COLORE[rr].darkened(0.3), 1, 8)
+		_img(c, 6, 6, 50, 80, "res://assets/img/ritratto_%s.webp" % D.RAZZE[rr])
+		_lab(c, 60, 4, cw - 70, D.NOME_RAZZA[rr], 15, D.COLORE[rr].lightened(0.2), font_m)
+		var dp: int = righe[i][1]
+		var dr: int = righe[i][2]
+		_lab(c, 60, 30, cw - 70, "PV %+d" % dp if dp != 0 else "PV =", 17, VERDE if dp > 0 else (ROSSO if dp < 0 else GRIGIO), font_m)
+		_lab(c, 60, 56, cw - 70, "RP %+d" % dr if dr != 0 else "RP =", 17, VERDE if dr > 0 else (ROSSO if dr < 0 else GRIGIO), font_m)
+	y += 104
+	_rtl(p, 30, y, pw - 60, ph - y - 80, "[i]%s[/i]" % storia, 17)
+	_btn(p, (pw - 220) / 2, ph - 66, 220, 50, "Chiudi", func():
+		overlay = ""
+		sporco = true, PANNELLO2, 19)
+
+func _passa(w: float, h: float) -> void:
+	var p := _finestra(w, h, 640, 300, "PASSA IL DISPOSITIVO")
+	_rtl(p, 30, 80, 580, 100, "Tocca a [b]%s[/b]. Gli altri non guardino: si vedranno le tessere che ha ricercato." % R.nome_giocatore(passa_a), 19)
+	_btn(p, 180, 210, 280, 56, "Sono pronto", func():
+		visto_da = passa_a
+		passa_a = -1
+		tavolo.aggiorna(vista)
+		sporco = true, BTN_AZIONE, 20)
+
+func _fine(w: float, h: float) -> void:
+	var p := _finestra(w, h, 900, 640, "LA STORIA SI È FERMATA")
+	_rtl(p, 30, 70, 840, 70, "Il Viaggio nel Tempo è scollegato: nessuno può più cambiare il passato. Si girano tutte le tessere, si calcolano i collegamenti veri delle tecnologie e si contano i punti vittoria.", 17, GRIGIO)
+	var cl := []
+	for g in R.S["gioc"].size():
+		cl.append([R.pv_giocatore(g), g])
+	cl.sort()
+	cl.reverse()
+	var y := 150.0
+	for c in cl:
+		var g: int = c[1]
+		var vince: bool = R.S["vinc"].has(g)
+		var gi: Dictionary = R.S["gioc"][g]
+		var x := 40.0
+		for r in gi["razze"]:
+			_img(p, x, y, 64, 64, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
+			x += 68
+		_lab(p, x + 10, y + 16, 520, R.nome_giocatore(g), 21, D.COLORE[int(gi["razze"][0])].lightened(0.2), font_m)
+		_lab(p, 700, y + 14, 160, "%d PV" % c[0], 26, ORO if vince else TESTO, font_t, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 74
+		if y > 520:
+			break
+	_btn(p, 40, 570, 260, 52, "Replay della partita", _avvia_replay, BTN_AZIONE, 18)
+	_btn(p, 320, 570, 260, 52, "Guarda il tavolo", func():
+		overlay = ""
+		sporco = true, PANNELLO2, 18)
+	_btn(p, 600, 570, 260, 52, "Menu principale", func():
+		overlay = ""
+		schermo = "menu"
+		sporco = true, BTN_FINE, 18)
+
+## regolamento a pagine (niente barre di scorrimento): capitoli a sinistra, testo a destra
+func _regole(w: float, h: float) -> void:
+	var p := _finestra(w, h, 1500, 940, "REGOLAMENTO")
+	var pw := p.size.x
+	var ph := p.size.y
+	var lw := 330.0
+	var y := 66.0
+	var cap: Array = Testi.CAPITOLI
+	var bh := minf(38.0, (ph - 150) / cap.size())
+	for i in cap.size():
+		var ii := i
+		_btn(p, 16, y, lw, bh - 4, cap[i][0], func():
+			capitolo = ii
+			pagina_regole = 0
+			sporco = true, BTN_AZIONE if i == capitolo else PANNELLO2, 14)
+		y += bh
+	var pagine := _pagine(cap[capitolo][1], int((pw - lw - 60) / 9.2), int((ph - 160) / 25.0))
+	var con_immagine := str(cap[capitolo][0]).begins_with("11.")
+	if con_immagine:
+		pagine.insert(0, "")
+	pagina_regole = clampi(pagina_regole, 0, pagine.size() - 1)
+	_lab(p, lw + 40, 62, pw - lw - 60, cap[capitolo][0], 22, ORO, font_m)
+	if con_immagine and pagina_regole == 0:
+		_img(p, lw + 40, 98, pw - lw - 60, ph - 170, "res://assets/img/linea_tempo_orizzontale.webp", false)
+	else:
+		_rtl(p, lw + 40, 98, pw - lw - 60, ph - 170, pagine[pagina_regole], 17)
+	_btn(p, lw + 40, ph - 66, 180, 48, "Indietro", func():
+		pagina_regole -= 1
+		sporco = true, PANNELLO2, 17, pagina_regole > 0)
+	_lab(p, lw + 230, ph - 56, 200, "pagina %d di %d" % [pagina_regole + 1, pagine.size()], 17, GRIGIO, font_b, HORIZONTAL_ALIGNMENT_CENTER)
+	_btn(p, lw + 440, ph - 66, 180, 48, "Avanti", func():
+		pagina_regole += 1
+		sporco = true, PANNELLO2, 17, pagina_regole < pagine.size() - 1)
+	_btn(p, pw - 196, ph - 66, 180, 48, "Chiudi", func():
+		overlay = ""
+		sporco = true, BTN_FINE, 17)
+
+## divide un testo in pagine che stanno nel riquadro (stima con caratteri per riga e righe per pagina)
+func _pagine(testo: String, car_riga: int, righe: int) -> Array:
+	var pag := []
+	var cur := ""
+	var usate := 0
+	for par_ in testo.split("\n"):
+		var n := maxi(1, int(ceil(float(par_.length()) / car_riga)))
+		if usate + n > righe and cur != "":
+			pag.append(cur.strip_edges())
+			cur = ""
+			usate = 0
+		cur += par_ + "\n"
+		usate += n
+	if cur.strip_edges() != "":
+		pag.append(cur.strip_edges())
+	if pag.is_empty():
+		pag.append("")
+	return pag
+
+func _intro_tutorial(w: float, h: float) -> void:
+	var pagine: Array = Testi.TUTORIAL_INTRO
+	var p := _finestra(w, h, 1240, 900, pagine[tut_intro][0])
+	var pw := p.size.x
+	var ph := p.size.y
+	var imm := ["res://assets/img/carta_zytal.webp", "res://assets/img/fascia_tempo.webp", "res://assets/img/tec_3.webp", "res://assets/img/ev_zb_war1.webp"]
+	var ih := minf(340.0, ph * 0.38)
+	_img(p, 40, 66, pw - 80, ih, imm[tut_intro % imm.size()], tut_intro == 0)
+	_rtl(p, 40, 80 + ih, pw - 80, ph - ih - 170, pagine[tut_intro][1], 18)
+	_btn(p, 40, ph - 76, 200, 54, "Indietro", func():
+		tut_intro = maxi(0, tut_intro - 1)
+		sporco = true, PANNELLO2, 18, tut_intro > 0)
+	_lab(p, 0, ph - 64, pw, "%d / %d" % [tut_intro + 1, pagine.size()], 18, GRIGIO, font_b, HORIZONTAL_ALIGNMENT_CENTER)
+	_btn(p, pw - 280, ph - 76, 240, 54, "Avanti" if tut_intro < pagine.size() - 1 else "Gioca!", func():
+		tut_intro += 1
+		if tut_intro >= pagine.size():
+			tut_intro = -1
+		sporco = true, BTN_AZIONE, 19)
+
+# ============================================================================ prove automatiche (screenshot)
+
+func _prova(tipo: String) -> void:
+	await get_tree().process_frame
+	match tipo:
+		"menu":
+			pass
+		"nuova":
+			schermo = "nuova"
+			sporco = true
+		"regole":
+			overlay = "regole"
+			capitolo = int(par.get("cap", "1"))
+			sporco = true
+		"partita", "avanzata":
+			posti_cfg = []
+			scenario = "6"
+			_adatta_posti()
+			par["seme"] = "77"
+			_nuova_partita()
+			if tipo == "avanzata":
+				# il computer gioca alcuni turni per tutti
+				for i in 6:
+					posti_cfg[i]["tipo"] = "ia"
+				for g in R.S["gioc"]:
+					g["tipo"] = "ia"
+				var passi := 0
+				var fase_voluta := str(par.get("fase", ""))
+				while passi < 4000 and not bool(R.S["fine"]):
+					var cdx := R.chi_decide()
+					if int(R.S["turno"]) >= int(par.get("turni", "4")) and (fase_voluta == "" or (int(cdx[0]) == 5 and cdx[1] == fase_voluta)):
+						break
+					var a := ia.decidi()
+					if a.is_empty() or not R.applica(a):
+						var ripiego := {"qg:mantieni": "fine_qg", "gioco:movimento": "fine_mov", "gioco:scontri": "fine_scontri", "gioco:modifiche": "fine_turno"}
+						var cd := R.chi_decide()
+						if ripiego.has(cd[1]):
+							R.applica({"a": ripiego[cd[1]]})
+					else:
+						azioni.append(a)
+					passi += 1
+				R.S["gioc"][5]["tipo"] = "umano"
+				_inizia_schermo_partita()
+		"tutorial":
+			_avvia_tutorial()
+		"fine":
+			posti_cfg = []
+			_adatta_posti()
+			par["seme"] = "5"
+			_nuova_partita()
+			R._fine_partita()
+			overlay = "fine"
+		"scheda":
+			posti_cfg = []
+			_adatta_posti()
+			par["seme"] = "77"
+			_nuova_partita()
+			overlay = "scheda"
+			overlay_dati = {"ev": str(par.get("ev", "plague"))} if not par.has("tec") else {"tec": int(par["tec"])}
+	sporco = true
+	if par.has("cam"):
+		var c := str(par["cam"]).split(",")
+		tavolo.bersaglio = Vector3(float(c[0]), 0, float(c[1]))
+		tavolo.dist = float(c[2])
+		tavolo.pitch = deg_to_rad(float(c[3]))
+		tavolo.aggiorna_camera()
+	if par.has("foto"):
+		for i in int(par.get("attesa", "40")):
+			await get_tree().process_frame
+		if par.has("clic"):
+			var c := str(par["clic"]).split(",")
+			_clic_tavolo(int(c[0]), int(c[1]) if c.size() > 1 else -1)
+			for i in 10:
+				await get_tree().process_frame
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(str(par["foto"]))
+		get_tree().quit()

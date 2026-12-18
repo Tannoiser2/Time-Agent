@@ -1,0 +1,235 @@
+class_name Testi
+extends RefCounted
+## Testi in italiano: regolamento completo (tradotto da Rules of Play and Reference, Galactic Guide e Player's
+## Notes di Time Agent, 1992), schede di eventi e tecnologie, tutorial guidato.
+
+const EVENTO_TESTO := {
+	"black_hole": "Un modo per ricavare energia dai buchi neri: questa tecnologia minaccia i ritiri filosofici dei Veneb ed è di enorme interesse per i Fiolli.",
+	"bur_civil": "Verso la fine della corsa dei Buralti al potere galattico scoppiò fra loro una guerra civile, che diede respiro agli Zytal e ai Roo sconfitti e rallentò l'espansione Buralti.",
+	"bur_exp": "I Buralti, oltre a consolidare il loro dominio sul nucleo galattico, hanno perseguito una politica di espansione continua, che limita le occasioni delle altre razze.",
+	"cloning": "La capacità di clonare organismi adulti completi permise ai Roo di sopravvivere alle conseguenze della Grande Piaga.",
+	"destroyed": "In cambio dell'aiuto ai Buralti nella seconda Guerra Zytal-Buralti, i Fiolli ottennero il diritto di distruggere i mondi Zytal sconfitti e di nutrirsi delle rare emissioni e dell'energia che ne derivavano.",
+	"ethercom": "Indispensabile ai Buralti per mantenere la presa sul potere galattico: è la comunicazione istantanea a distanze di anni luce, usata da tutte le grandi razze tranne i Fiolli, che comunicano con trasmissioni di tachioni da stelle che esplodono.",
+	"fiolli_all": "Il patto fra Fiolli e Buralti evitò un conflitto e portò alla distruzione dei mondi Zytal. Sembrava vantaggioso, ma si è rivelato troppo restrittivo per i Fiolli, perché protegge dalla distruzione tutti i mondi non Zytal. Così i Fiolli, con grande angoscia dei Veneb, hanno cercato altri modi per placare la loro sete di energia, come nutrirsi dei buchi neri.",
+	"free_traders": "Navigatori nomadi senza fedeltà a mondi o razze. Nati dopo la prima Guerra Zytal-Buralti, hanno preso agli Zytal il ruolo di principali mercanti della galassia. Gli Umani contano sui Liberi Mercanti come fonte al mercato nero di molte tecnologie galattiche.",
+	"plague": "La piaga che quasi distrusse i Roo e indebolì gravemente Veneb e Zytal. Preparò la Rivolta dei Servitori e la successiva ascesa dei Buralti.",
+	"hb_war": "Dopo la sconfitta dei Kyril, l'espansione umana fu fermata da questa guerra breve e rapida.",
+	"human_limits": "Limiti imposti all'espansione umana dopo la Guerra Umani-Buralti. Voluti soprattutto dai Buralti, sono stati sostenuti da molte razze che temono i disegni degli Umani sui loro mondi.",
+	"kyril_amb": "I Kyril, razza xenofoba dei margini della galassia, sondarono in segreto per generazioni i mondi delle razze stellari prima di sferrare un attacco improvviso che quasi riuscì a conquistare la galassia prima che si capisse di essere in guerra. Durante la guerra Kyril gli Umani, lontani dai fronti principali, poterono espandersi senza essere notati.",
+	"kyril_def": "La recente sconfitta dei Kyril ha consolidato il controllo Buralti sulla galassia, rafforzando i loro sforzi per perseguitare i superstiti Zytal, frenare la crescita degli Umani emergenti e costringere i Fiolli a rispettare i limiti dell'Alleanza Fiolli.",
+	"robots": "Chiave dell'esplorazione della vasta galassia, le sonde robotiche autoreplicanti furono catturate dai Fiolli e trasformate nei loro servitori corporei. Questo accrebbe molto la capacità dei Fiolli di interagire e competere con le altre razze. I robot competono anche con le creature dell'Arte Genetica nei compiti specializzati, riducendone il valore.",
+	"rb_war1": "Già devastati dalla Grande Piaga e dalla Rivolta dei Servitori, i Roo videro con questa sconfitta la fine effettiva del loro dominio militare.",
+	"rb_war2": "Ultimo, disperato tentativo dei Roo di riprendere il potere: la guerra finì con i Buralti padroni della maggior parte dei mondi Roo.",
+	"sentient": "Recente sviluppo umano, le IA senzienti capaci di pensiero davvero indipendente sono di grande interesse filosofico per i Veneb. I Fiolli preferirebbero che questo evento non fosse mai accaduto, perché il rinnovato interesse filosofico conferma il ritiro dei Veneb nei buchi neri.",
+	"servants": "I Buralti guidarono questa rivolta delle razze clienti, elevate alla coscienza dai Roo, contro i Roo. Insieme alla Grande Piaga portò al declino dei Roo e all'ascesa dei Buralti come padroni della galassia.",
+	"talki": "La distruzione del sistema Talki e delle stelle vicine fu provocata dai Fiolli e li portò all'attenzione dei Buralti, che abitavano diversi mondi della regione di Talki.",
+	"veneb_phil": "Liberati dalla Rivolta dei Servitori, i Veneb si divisero in due fazioni: una voleva usare la scienza Veneb per ottenere potere, l'altra un programma di contemplazione filosofica. Vinse la seconda e i Veneb uscirono dalla lotta per il potere fra Roo, Zytal e Buralti. I Fiolli, che desiderano i buchi neri in cui i Veneb si sono ritirati, preferirebbero che avesse vinto la prima.",
+	"zb_war1": "Questa guerra oppose i Buralti, appena diventati potenti dopo la Rivolta dei Servitori e la Guerra Roo-Buralti I, agli Zytal indeboliti dalla Grande Piaga, per decidere chi sarebbe succeduto ai Roo. Dopo una battaglia spaziale decisiva i Buralti vinsero di misura; il ruolo di mercanti galattici degli Zytal fu compromesso, anche se possedevano ancora molti mondi.",
+	"zb_war2": "La seconda guerra fra Zytal e Buralti vide di nuovo una vittoria di misura dei Buralti, con l'aiuto dei Fiolli dopo l'Alleanza Fiolli. Seguirono la conquista e la distruzione di gran parte del vecchio impero Zytal da parte di Buralti e Fiolli.",
+	"zb_war3": "L'ultima guerra fra Zytal e Buralti fu una facile vittoria Buralti, culminata con l'assedio e la distruzione dei mondi natali Zytal.",
+}
+
+const TEC_TESTO := [
+	"Zone 1 e 2, invenzione secondaria in zona 1a. L'antigravità serve ai Veneb per mantenere i loro ritiri filosofici nei buchi neri e ai Fiolli per attingere all'energia delle stelle.",
+	"Zone 1, 2 e 3, invenzione secondaria in zona 2a. L'Arte Genetica è la specialità dei Roo, che hanno elevato molte razze alla coscienza modificando geneticamente altre razze per compiti specializzati. Gli Zytal l'hanno usata per mantenere la varietà della specie davanti al drastico calo del loro numero.",
+	"Zone 3 e 4, invenzione secondaria in zona 3a. Dà energia abbondante e a buon mercato in piccole quantità: è vitale per tutte le razze espansioniste. I Fiolli non possono assorbirne direttamente le emissioni, ma con essa alimentano i robot replicanti.",
+	"Tutte le zone, invenzioni secondarie in zona 2a e 6a. Possibilità speculativa studiata da molte razze, gli Zytal furono i primi a perfezionarla e la usano sistematicamente per saccheggiare risorse dal passato. Le due invenzioni secondarie ricordano le ricerche dei Veneb insieme ai Campi di Forza e la scoperta, da parte dei Roo, di una razza biologicamente capace di un limitato controllo del tempo.",
+	"Zone 4 e 5, invenzione secondaria in zona 5a. Viaggiare più veloci della luce è essenziale ai Buralti per tenere il controllo militare della galassia ed è prezioso per ogni razza votata all'espansione.",
+	"Zone 5, 6 e 7, invenzione secondaria in zona 6a. I campi di forza hanno molti usi in combattimento e sono particolarmente importanti per i Fiolli, che li usano per distruggere stelle e mondi e nutrirsi delle emissioni di energia.",
+	"Zone 6 e 7, invenzione secondaria in zona 7a. Le tecniche di ringiovanimento interessano molto sia gli Umani, dalla vita relativamente breve, sia i Veneb, che le usano per prolungare la vita dei loro più grandi filosofi.",
+]
+
+const CAPITOLI := [
+	["1. Il gioco in breve", """[b]Time Agent[/b] è un gioco di viaggi nel tempo per 2-6 giocatori, ambientato in un universo immaginario. Ogni giocatore guida una o più delle sei razze galattiche, che cercano di alterare eventi del passato per rimodellare il presente a proprio vantaggio. La partita finisce quando la tecnologia [b]Viaggio nel Tempo[/b] viene distrutta (scollegata): vince il giocatore con più [b]punti vittoria[/b] (PV).
+
+[b]Il tabellone.[/b] Il «cono del tempo» rappresenta il passato: 95 tessere esagonali che raccontano la diffusione delle tecnologie lungo il tempo vengono messe coperte all'inizio. Durante la partita i giocatori muovono agenti e squadre per esplorarle e controllarle. Il cono è diviso in 7 zone (e 15 sottozone di preparazione, come 4a, 4b, 4c): le tessere di ogni sottozona vengono mescolate e piazzate coperte sui suoi esagoni. Dalla parte del passato ci sono le sette [b]invenzioni originali[/b], dalla parte del presente gli [b]indicatori di stato[/b] delle tecnologie. A lato di ogni colonna è scritto il costo del viaggio dal presente.
+
+[b]Le sette tecnologie[/b] (Antigravità, Arte Genetica, Fusione Fredda, Viaggio nel Tempo, Iperguida, Campi di Forza, Ringiovanimento) si diffondono lungo il tempo attraverso [b]flussi temporali[/b] colorati disegnati sulle tessere. Le razze guadagnano e perdono punti risorsa (RP) e PV quando le tecnologie si collegano o scollegano al presente.
+
+[b]Gli eventi[/b] sono 23 grandi fatti della storia galattica (guerre, alleanze, scoperte) stampati su alcune tessere. Mandando operativi nel passato si possono invertire (e ripristinare): ogni volta cambiano RP e PV delle razze, secondo la loro scheda.
+
+[b]Gli operativi.[/b] Ogni razza ha due tipi di operativi da mandare nel passato: gli [b]agenti[/b], bravi a restare nascosti, e le [b]squadre[/b], brave a cercare e attaccare gli operativi delle altre razze, che costano di più da mandare indietro. Ogni operativo ha quattro valori: ricerca e nascondersi (in alto), attacco e difesa (in basso).
+
+[b]Macchine del tempo e crediti.[/b] Ogni razza comincia con una o più macchine del tempo e ne può comprare altre. Ogni turno ogni macchina serve una volta: per [b]mantenere[/b] un operativo già nel passato, per [b]mandarne uno[/b] nel passato o per [b]ricercare[/b] (guardare) fino a tre tessere coperte. Ogni turno ogni razza riceve in crediti galattici quanto i suoi RP attuali: i crediti servono a comprare, viaggiare e alterare il passato."""],
+	["2. Preparazione e scenari", """Le tessere di ogni sottozona si mescolano e si piazzano coperte sui suoi esagoni (l'orientamento delle tessere coperte non conta: verrà deciso dal dado quando si girano).
+
+Ogni razza comincia senza crediti, con i suoi RP e PV iniziali e con:
+[b]Buralti[/b]: 1 macchina del tempo, 1 agente; 45 RP, 49 PV.
+[b]Fiolli[/b]: 1 macchina, 1 agente; 35 RP, 27 PV.
+[b]Umani[/b]: 1 macchina, 1 agente; 30 RP, 29 PV.
+[b]Roo[/b]: 2 macchine, 1 agente; 25 RP, 26 PV.
+[b]Veneb[/b]: 2 macchine, 1 agente; 20 RP, 35 PV.
+[b]Zytal[/b]: 3 macchine, 1 agente e 1 squadra; 20 RP, 9 PV.
+Gli operativi cominciano nel presente (la base di ogni razza sulla piattaforma davanti al cono).
+
+[b]Scenari per meno di sei giocatori[/b] (quelli con l'asterisco sono consigliati ai nuovi):
+5 giocatori: 5A senza Buralti; 5B senza Zytal; 5C* senza Umani.
+4 giocatori: 4A senza Buralti e Roo; 4B* senza Fiolli e Umani.
+3 giocatori: coppie Buralti/Veneb, Fiolli/Umani, Roo/Zytal.
+2 giocatori: Buralti/Veneb/Fiolli contro Umani/Roo/Zytal.
+Con 2 e 3 giocatori ognuno gioca più razze, ciascuna con il proprio tesoro e il proprio turno nell'ordine di gioco; le informazioni che una razza ottiene ricercando il passato valgono anche per le altre razze dello stesso giocatore. Alla fine vince chi ha il totale di PV più alto sommando le sue razze. Le razze non in gioco non hanno operativi, ma gli eventi e le tecnologie restano tutti sul tabellone.
+
+Nella versione digitale puoi assegnare ogni giocatore a te (su questo schermo), al computer o a un amico online da casa."""],
+	["3. Sequenza di gioco", """Time Agent si gioca a turni. Ogni turno ha 5 fasi:
+[b]1. Entrate[/b]: ogni razza riceve crediti pari ai suoi RP attuali, che si sommano a quelli avanzati.
+[b]2. Macchine del tempo[/b]: tutte le macchine tornano disponibili.
+[b]3. Ordine di gioco[/b]: a partire dalla razza con [b]meno PV[/b], ognuna sceglie la sua posizione nell'ordine del turno (a parità di PV decide il dado). Al primo turno l'ordine è fisso, per PV decrescenti: Buralti, Veneb, Umani, Fiolli, Roo, Zytal.
+[b]4. Quartier generale[/b], razza per razza nell'ordine: mantenere o richiamare gli operativi, acquisti, ricerca nel passato.
+[b]5. Turni delle razze[/b], nell'ordine: movimento; dichiarazione di opposizione; ricerca; combattimento; modifiche a eventi e flussi; controllo dei percorsi delle tecnologie; aggiornamento di PV e RP.
+
+Quando tutti hanno giocato comincia un nuovo turno. Ma se il Viaggio nel Tempo si scollega, la partita si ferma [b]subito[/b].
+
+[b]Entrate.[/b] I crediti non si guadagnano né si perdono quando gli RP cambiano durante un turno: le variazioni contano solo per le entrate future."""],
+	["4. Il quartier generale", """Nell'ordine di gioco, ogni razza fa tre cose (la versione digitale le mostra tutte insieme nel pannello a destra):
+
+[b]Mantenere o richiamare.[/b] Per ogni agente o squadra nel passato bisogna scegliere: lo si [b]richiama[/b] nel presente, oppure lo si [b]mantiene[/b] nel passato usando una macchina del tempo. Serve una macchina per ogni operativo mantenuto, anche se sono nella stessa tessera. Mantenere non costa crediti. Si può richiamare un operativo da qualunque punto del passato, comprese le invenzioni originali. Nella versione digitale gli operativi vengono mantenuti finché ci sono macchine libere: tocca «Mantenuto» per richiamarli.
+
+[b]Acquisti.[/b] Si possono comprare macchine del tempo (25 crediti), agenti (3) e squadre (5). Non c'è costo di mantenimento e non si possono rivendere.
+
+[b]Ricerca nel passato.[/b] Ogni macchina del tempo usata per la ricerca permette di guardare fino a tre tessere coperte, pagando 1 credito per tessera. Le tessere si pagano e si guardano una alla volta. La macchina usata per la ricerca non serve ad altro in quel turno. Nella versione digitale basta toccare una tessera coperta: la tessera resta coperta per gli altri, ma tu vedrai scritto sopra che cosa contiene."""],
+	["5. Il movimento", """Nel suo turno la razza attiva può muovere i suoi operativi in due modi. Ogni operativo può fare un solo tipo di movimento per turno, ma la razza può alternare i due tipi con operativi diversi. Tutti i movimenti vanno fatti prima di ogni altra cosa.
+
+[b]Verso il passato (viaggio nel tempo).[/b] Si usa una macchina del tempo libera, si paga il costo della colonna di destinazione (scritto ai lati del cono: da 5 vicino al presente a 75 nel passato più remoto) e si mette l'operativo su una tessera. Le squadre pagano [b]5 crediti in più[/b]. Si parte solo dal presente e non si può andare direttamente su un'invenzione originale. Se la tessera è coperta la si gira e la si orienta con il dado (il bordo nero va sul numero uscito della guida di orientamento).
+
+[b]Nel passato (lungo i flussi).[/b] Un operativo che era già nel passato all'inizio del movimento può spostarsi gratis da tessera a tessera seguendo i flussi temporali di [b]una sola tecnologia[/b], scelta per quel movimento. Per [b]uscire[/b] da una tessera, la tecnologia deve essere presente sul lato da cui si esce; per [b]attraversare[/b] una tessera deve essere presente sia sul lato d'entrata sia su quello d'uscita. Si può sempre [b]entrare[/b] nella tessera vicina, anche se lì il flusso non arriva. Entrando in una tessera coperta la si gira e il movimento finisce.
+I flussi bianchi non contano. Una tecnologia scollegata si può usare lo stesso per muoversi. Non si può entrare negli indicatori di stato del presente.
+Si può entrare (ma non attraversare) in un'invenzione originale solo partendo, all'inizio del movimento, da una tessera vicina; da lì si riparte poi lungo il flusso di quella tecnologia.
+
+Gli operativi delle altre razze non bloccano il movimento. Girare una tessera può aprire nuove strade agli altri operativi; non si può però ruotare una tessera per far passare altri operativi nello stesso turno.
+
+Nella versione digitale tocca il tuo operativo: le mete possibili si illuminano (azzurre per il viaggio dal presente, del colore della tecnologia per i movimenti nel passato), poi tocca la meta."""],
+	["6. Opposizione, ricerca e combattimento", """[b]Opposizione.[/b] Prima di alterare un evento o ruotare una tessera, la razza attiva deve eliminare tutti gli operativi che [b]le si oppongono[/b] in quella tessera. In ogni tessera dove la razza attiva ha operativi, chi ha operativi lì dichiara se si oppone (sì o no). La risposta vale per tutti i suoi operativi in quella tessera e va rispettata. La dichiarazione vale sia per alterare l'evento sia per ruotare la tessera.
+
+[b]Ricerca.[/b] Con [b]ogni[/b] suo operativo nella tessera la razza attiva può cercare [b]ogni[/b] operativo delle altre razze presente, che si opponga o no. Si tira un dado e si somma il valore di ricerca; il difensore tira un dado e somma il valore di nascondersi. Se il cercatore fa [b]più o uguale[/b], il bersaglio è trovato da tutti gli operativi della razza attiva in quella tessera. Un operativo trovato resta scoperto solo per il resto del turno. Solo la razza attiva cerca.
+
+[b]Combattimento.[/b] Ogni operativo della razza attiva può attaccare [b]ogni[/b] operativo scoperto nella sua tessera, uno alla volta e nell'ordine che si vuole. Attacco + dado contro difesa + dado: se l'attaccante fa di più il difensore è eliminato; se pareggia, sono eliminati [b]entrambi[/b]; se fa di meno, non succede nulla. Non si possono sommare attacchi o difese. Attaccare è facoltativo e non dipende dall'opposizione.
+
+[b]Valori[/b] (ricerca, nascondersi, attacco, difesa):
+Buralti: agente 5-2-0-2, squadra 0-0-5-3.
+Fiolli: agente 1-1-1-4, squadra 4-0-2-4.
+Umani: agente 2-3-2-1, squadra 3-1-3-2.
+Roo: agente 0-5-0-0, squadra 3-2-4-1.
+Veneb: agente 1-4-0-2, squadra 3-2-2-3.
+Zytal: agente 3-4-1-1, squadra 4-2-3-2.
+Come regola pratica servono almeno due squadre (o una coppia agente e squadra Buralti) per avere dal 60 al 90% di probabilità di eliminare un operativo che si oppone."""],
+	["7. Modifiche, percorsi e punti", """[b]Alterare eventi e flussi.[/b] In ogni tessera dove ha operativi e non restano operativi che si oppongono, la razza attiva può pagare per [b]invertire[/b] l'evento o l'invenzione della tessera (o ripristinarlo, se è già invertito: stesso costo) e/o per [b]ruotare[/b] la tessera di quanti lati vuole (3 crediti), cambiando i collegamenti dei flussi. Il costo dell'evento è stampato sulla tessera. Sulla tessera si mette un disco rosso di inversione. Lo stesso vale per le invenzioni originali, dove si arriva solo dalle tessere vicine.
+[i]Regola facoltativa (9.52), non usata nella versione digitale: i giocatori con operativi non opposti nella stessa tessera possono dividersi i costi.[/i]
+
+[b]Percorsi delle tecnologie.[/b] Ogni tecnologia è sempre [b]collegata[/b] o [b]scollegata[/b]. È collegata se si può seguire un percorso di flussi di quella tecnologia da almeno una sua invenzione [b]scoperta e non invertita[/b] (l'originale stampata sul tabellone o la secondaria su una tessera) fino a un suo indicatore di stato nel presente. Il Viaggio nel Tempo ha sette indicatori e basta raggiungerne uno. Nel seguire i percorsi, ogni [b]tessera coperta[/b] si considera collegata per le tecnologie che si diffondono nella sua zona: per questo una tecnologia «presunta» collegata può rivelarsi scollegata quando le tessere vengono girate, e viceversa. Le zone di diffusione sono: Antigravità 1-2, Arte Genetica 1-3, Fusione Fredda 3-4, Viaggio nel Tempo tutte, Iperguida 4-5, Campi di Forza 5-7, Ringiovanimento 6-7.
+
+[b]Aggiornamento di PV e RP.[/b] Alla fine del turno di ogni razza si aggiornano i punti: per un evento invertito o una tecnologia scollegata si [b]tolgono[/b] i numeri pieni e si [b]aggiungono[/b] quelli vuoti (contornati); per un evento ripristinato o una tecnologia ricollegata si fa il contrario. Nella versione digitale lo fa il computer (e la scheda di ogni evento mostra l'effetto razza per razza).
+
+[b]Fine della partita.[/b] Se il Viaggio nel Tempo risulta scollegato (presunto), si girano e orientano subito tutte le tessere ancora coperte: se è ancora collegato si continua, altrimenti la partita si ferma subito. Si calcola lo stato vero di ogni tecnologia, si aggiornano i PV e vince il giocatore con più PV (somma delle sue razze). In caso di parità vincono tutti i pari.
+
+[b]Etichetta.[/b] Tesoro, RP, PV, operativi e macchine sono pubblici. Le tessere ricercate no. Gli accordi fra giocatori sono permessi ma non vincolanti; crediti e macchine non si possono cedere."""],
+	["8. Consigli dei giocatori", """[b]Time Agent è un gioco di tempismo.[/b] Per vincere bisogna riuscire a tagliare il Viaggio nel Tempo proprio mentre si è in testa.
+
+[b]Tagliare il Viaggio nel Tempo[/b] di solito richiede più turni, e il dilemma è come avvicinare la fine senza spianare la strada a un altro. Le tecniche sono quattro:
+- [b]Mantenere un grande vantaggio[/b] in PV: chi è molto avanti non teme che altri taglino il tempo. Ma il primo è un bersaglio evidente. Variante: un vantaggio sottile, con agenti a guardia degli eventi «altalena» degli altri.
+- [b]Vincere dimostrando le proprie tecnologie[/b]: all'inizio ogni tecnologia (tranne il Viaggio nel Tempo) ha circa il 50% di probabilità di essere davvero collegata, e mentre si taglia il tempo le probabilità scendono al 10-30%. Fiolli, Roo e Veneb, che dipendono da poche tecnologie, possono mandare operativi a creare percorsi certi e restare appena dietro ai primi, per scavalcarli alla fine.
+- [b]Controllare i collegamenti del Viaggio nel Tempo[/b]: si può tagliare invertendo le invenzioni, ruotando le tessere vicino all'invenzione originale (4a) o quelle vicino al presente dove il flusso «esce». Tenere operativi sulle tessere d'uscita permette di tagliare quando si vuole e di impedirlo agli altri.
+- [b]Tagliare in modo inatteso[/b]: sei delle nove tessere d'uscita (zone 1-3 e 5-7) si ruotano facilmente; le tre vicino all'indicatore di 4c sono più difficili. Si può anche invertire l'invenzione originale (costosa ma possibile) o ruotare le tre tessere d'entrata in 4a.
+
+[b]Eventi «altalena»[/b]: quelli che aiutano una razza e danneggiano molto le altre. Alterarli presto è spesso uno spreco (qualcuno li rimette a posto), ma alterarne uno subito prima di tagliare il tempo può far vincere. Buralti: Espansione Buralti, Grande Piaga, Sconfitta Kyril, Rivolta dei Servitori (dopo che altri li hanno invertiti). Fiolli: EtherCom (e Filosofia Veneb). Umani: Imboscata Kyril. Roo: Alleanza Fiolli e Robot Autoreplicanti. Veneb: Filosofia Veneb e Energia dei Buchi Neri. Zytal: Liberi Mercanti e Mondi Distrutti.
+
+[b]Il tabellone.[/b] Mandare operativi lontano nel passato costa caro (spesso 70-150 crediti per ripulire una tessera e invertire un evento chiave): i percorsi di flussi scoperti vicino al presente sono preziosi per raggiungere in fretta il passato remoto. Le «autostrade del tempo» in zona 4 aiutano Roo e Zytal, ma possono essere sfruttate da altri.
+
+[b]Agenti e squadre.[/b] Gli agenti difendono una tessera restando nascosti; le squadre ripuliscono le tessere. Buralti: agenti che cercano e squadre che distruggono, insieme fortissimi. Fiolli: ottima difesa, squadre migliori, comprale. Umani: buona potenza di fuoco ma poco nascosti, stai all'attacco. Roo: agenti quasi introvabili, squadre ottime negli attacchi. Veneb: difficili da trovare ma deboli in attacco, servono 2-3 squadre. Zytal: i migliori agenti, ma conta sulle squadre per cercare e distruggere.
+
+[b]Ordine di gioco.[/b] All'inizio conviene giocare tardi; quando scoppia il conflitto o qualcuno sta per vincere conta molto. Chi gioca per primo può eliminare gli operativi mantenuti dagli altri prima che agiscano; chi gioca per ultimo vede le mosse altrui. Chi è vicino alla vittoria e riesce sia a tagliare il tempo sia ad alterare abbastanza eventi altalena per diventare primo, scegliendo di giocare per primo vince prima che gli altri reagiscano."""],
+	["9. Le razze", """[b]Buralti, Guerrieri dell'Iperspazio.[/b] Padroni attuali della galassia, ex guerrieri al servizio dei Roo: difendono le conquiste (Espansione Buralti, Sconfitta Kyril, Guerre contro Roo e Zytal) e vorrebbero annullare la Guerra Civile Buralti e l'Imboscata Kyril.
+
+[b]Fiolli, Vampiri Interstellari.[/b] Esseri di energia che si nutrono di stelle e mondi: vogliono annullare l'Alleanza Fiolli, la Sconfitta Kyril ed EtherCom e sconvolgere Iperguida e Fusione Fredda.
+
+[b]Umani, Nuovi Arrivati Galattici.[/b] Bloccati dalle razze antiche: vogliono togliere i Limiti agli Umani e la Guerra Umani-Buralti senza attirare l'ira delle altre razze.
+
+[b]Roo, Artefici Genetici.[/b] Antichi padroni decaduti: vogliono annullare Grande Piaga, Rivolta dei Servitori e Guerre Roo-Buralti, e contano sull'Arte Genetica e sulla Clonazione.
+
+[b]Veneb, Filosofi dei Buchi Neri.[/b] Ritirati nei buchi neri: temono l'Energia dei Buchi Neri dei Fiolli e hanno un piano paradossale sulla Filosofia Veneb.
+
+[b]Zytal, Banditi del Tempo.[/b] Quasi estinti: vogliono annullare le Guerre Zytal-Buralti, l'Alleanza Fiolli, i Mondi Distrutti e i Liberi Mercanti, tenendo vivo il Viaggio nel Tempo abbastanza a lungo.
+
+Tocca il ritratto di una razza nel pannello di sinistra per vedere la sua scheda completa."""],
+	["10. La versione digitale", """[b]Il tavolo 3D.[/b] Il passato è lontano, il presente è vicino: davanti al cono c'è la piattaforma del presente con le basi delle razze (operativi nel presente e macchine del tempo: anelli accesi = libere). Le invenzioni originali sono le sfere dalla parte del passato, gli indicatori di stato i piloni dalla parte del presente (accesi se la tecnologia li raggiunge). Ogni tessera scoperta mostra i flussi come scie luminose: due strisce del colore della tecnologia, con la striscia rossa centrale se c'è anche il Viaggio nel Tempo. Il nodo di cristallo al centro porta il nome dell'evento o dell'invenzione e il costo; l'anello rosso indica un evento invertito.
+
+[b]Comandi.[/b] Mouse: trascina con il tasto sinistro per spostare, con il destro (o Maiusc + sinistro) per ruotare e inclinare, rotella per lo zoom. iPad e telefoni: un dito sposta, due dita pizzicano per lo zoom, ruotano la mappa nel verso delle dita e, salendo o scendendo insieme, la inclinano. Il pulsante Vista alterna vista normale, dall'alto e sul presente.
+
+[b]Pannelli.[/b] A sinistra le razze nell'ordine di gioco (PV, RP, crediti, macchine libere, operativi), con la scheda completa a un tocco. In alto lo stato delle sette tecnologie (presunto, contando le tessere coperte come collegate nelle loro zone). A destra le azioni della fase e la scheda della tessera scelta. In basso il diario e i dadi.
+
+[b]Consiglio.[/b] Il pulsante Consiglio dice che cosa farebbe il computer al tuo posto.
+
+[b]Online.[/b] Nella nuova partita imposta uno o più giocatori «Online da casa» e crea la stanza: manda il link agli amici. La partita si salva da sola (anche su Firebase) e si riprende dal menu. Alla fine c'è il replay continuo di tutta la partita."""],
+	["11. Linea del tempo galattica", """Le date sono contate a ritroso dal presente (FP).
+
+circa -5000 FP: apogeo della Federazione Galattica. Roo e Zytal governano insieme la galassia, serviti da Veneb e Buralti.
+-49?? FP: primi esperimenti di Viaggio nel Tempo.
+-4800/-4600 FP: perfezionate Iperguida e Fusione Fredda. Viaggi galattici e area colonizzata crescono molto.
+-4545/-4541 FP: la Grande Piaga dilaga nella galassia.
+-4492/-4481 FP: Rivolta dei Servitori. Gran parte dell'Arte Genetica dei Roo va perduta.
+-4492/-4432 FP: perfezionati EtherCom, Clonazione e Campi di Forza.
+-4423/-4419 FP: la Guerra Roo-Buralti I finisce con la vittoria Buralti.
+-4406/-4367 FP: la Guerra Zytal-Buralti I finisce con la sconfitta Zytal. I Buralti cominciano a consolidare il potere.
+-4388/-4100 FP: ascesa dei Liberi Mercanti.
+-4326 FP a oggi: uso dei Robot Autoreplicanti per esplorare la galassia.
+-4200/-4100 FP: i Roo ricostruiscono l'Arte Genetica.
+-4150/-4000 FP: ascesa della Filosofia Veneb e inizio del ritiro nei buchi neri.
+-4138/-4107 FP: la Guerra Roo-Buralti II finisce con la sconfitta Roo.
+-4000/-3500 FP: i Veneb studiano Ringiovanimento e Antigravità.
+-38?? FP: i Fiolli scoprono e modificano le sonde robotiche.
+-3761 FP: comincia la Guerra Zytal-Buralti II.
+-3722 FP: esplode la Supernova di Talki; i Buralti scoprono i Fiolli.
+-3716 FP: Alleanza Fiolli.
+-3715/-3685 FP: distruzione dei mondi Zytal.
+-3691 FP: finisce la Guerra Zytal-Buralti II.
+-3620/-2420 FP: l'Espansione Buralti non ha freni.
+-3109/-3082 FP: la Guerra Zytal-Buralti III finisce con la sconfitta totale degli Zytal.
+-2420/-1931 FP: Guerra Civile Buralti; l'espansione Buralti rallenta.
+-1671 FP: l'Imboscata Kyril dà inizio alla Guerra Galattica Kyril.
+-1137 FP: prima dimostrazione dell'Energia dei Buchi Neri.
+-327 FP: comincia l'espansione umana, inosservata a causa della guerra Kyril.
+-22 FP: i Kyril sono sconfitti.
+-20 FP: la Guerra Umani-Buralti finisce con la sconfitta umana.
+-18 FP: imposti i Limiti agli Umani.
+-9 FP: IA Senzienti cedute ai Veneb in cambio di aiuto tecnologico.
+-3 FP: gli Zytal cominciano a rimodellare il passato con il Viaggio nel Tempo..."""],
+	["12. Crediti", """Time Agent: gioco, grafica e regole di Tom Lehmann (Fun and Game Design), pubblicato da Prism Games / TimJim nel 1992. Ritratti originali di Carolyn Wales, copertina di Armand Cabrera.
+
+Versione digitale Reborn per la ludoteca: tessere trascritte dalle foto dell'edizione originale, illustrazioni Reborn delle razze, degli eventi, delle tecnologie e della linea del tempo, tavolo 3D, giocatori del computer, partite online e tutorial."""],
+]
+
+const TUTORIAL_INTRO := [
+	["BENVENUTO, AGENTE", """Sei a capo degli [b]Zytal, i Banditi del Tempo[/b]: un tempo signori del commercio galattico, ora quasi estinti. Hai solo 9 punti vittoria contro i 49 dei Buralti, ma hai un vantaggio: sei la razza con più macchine del tempo (3) e cominci con un agente e una squadra.
+
+Lo scopo è semplice da dire: mandare operativi nel passato per [b]invertire gli eventi[/b] che ti hanno rovinato (le tre Guerre Zytal-Buralti, i Mondi Distrutti, l'Alleanza Fiolli, i Liberi Mercanti) e trovarti in testa quando il [b]Viaggio nel Tempo[/b] si spezza, perché in quel momento la storia si ferma e vince chi ha più punti vittoria.
+
+In questo tutorial giochi una partita vera contro cinque razze guidate dal computer. Ti spiegherò ogni fase la prima volta che arriva. Puoi aprire il [b]Regolamento[/b] e chiedere un [b]Consiglio[/b] in qualunque momento."""],
+	["IL CONO DEL TEMPO", """Il tavolo che vedrai è il [b]passato[/b]. In fondo, lontano, c'è il passato più remoto; vicino a te la linea luminosa del [b]presente[/b], con la piattaforma dove stanno le basi delle sei razze.
+
+Le 95 [b]tessere esagonali[/b] sono ancora coperte (viola scuro, con la sigla della sottozona, ad esempio 4a). Ogni sottozona contiene eventi precisi: la Planning Map originale li elenca, e nel gioco li vedi toccando una tessera coperta.
+
+Ai lati del cono sono scritti i [b]costi del viaggio[/b] per colonna: 5 crediti accanto al presente, fino a 75 nel passato più remoto. Le squadre pagano 5 in più. Vicino al presente si arriva per poco!"""],
+	["I FLUSSI TEMPORALI", """Quando una tessera si gira compaiono i suoi [b]flussi temporali[/b]: scie luminose che partono dal nodo di cristallo al centro verso i sei lati. Ogni scia è di una tecnologia (due strisce dello stesso colore) e può avere al centro la striscia rossa del [b]Viaggio nel Tempo[/b].
+
+Le sette tecnologie nascono dalle [b]invenzioni originali[/b] (le sfere dalla parte del passato) e da alcune [b]invenzioni secondarie[/b] su tessere. Una tecnologia è [b]collegata[/b] se i suoi flussi formano un percorso continuo da un'invenzione intatta fino a un suo [b]indicatore[/b] nel presente (i piloni davanti al cono). Le tessere coperte si considerano collegate nelle zone dove la tecnologia si diffonde.
+
+In alto vedi lo stato delle sette tecnologie. Le razze guadagnano o perdono PV e RP quando una tecnologia si collega o si scollega. Se si scollega il [b]Viaggio nel Tempo[/b], la partita finisce."""],
+	["OPERATIVI E MACCHINE", """Ogni turno ricevi [b]crediti[/b] pari ai tuoi punti risorsa (RP). Ogni [b]macchina del tempo[/b] serve una volta per turno: per mantenere un operativo nel passato, per mandarne uno, o per guardare fino a tre tessere coperte (1 credito l'una).
+
+Gli [b]agenti[/b] sono bravi a nascondersi, le [b]squadre[/b] a cercare e combattere. I tuoi Zytal: agente ricerca 3, nascondersi 4, attacco 1, difesa 1; squadra 4-2-3-2.
+
+Quando sei in una tessera con operativi di altre razze, quelle dichiarano se [b]si oppongono[/b]: per alterare l'evento o ruotare la tessera devi prima trovarli ([b]ricerca[/b]: tuo valore + dado contro il loro nascondersi + dado) ed eliminarli ([b]attacco[/b] + dado contro [b]difesa[/b] + dado; il pareggio elimina entrambi).
+
+Pronto? Al primo turno l'ordine è fisso: tu (Zytal) giochi per ultimo. Guarda come cominciano gli altri, poi tocca a te."""],
+]
+
+const TUTORIAL_FASI := {
+	"attesa_qg": "Le razze del computer stanno facendo il loro [b]quartier generale[/b]: comprano operativi e macchine, guardano tessere coperte, decidono chi tenere nel passato. Guarda il pannello di sinistra: crediti e macchine cambiano. Fra poco tocca a te.",
+	"qg:mantieni": "È il tuo [b]quartier generale[/b]. Hai i crediti del turno (pari ai tuoi RP). Idee per cominciare: guarda qualche tessera coperta della zona [b]4a[/b] o [b]4b[/b], dove ci sono le Guerre Zytal-Buralti e i Mondi Distrutti (tocca la tessera: costa 1 credito, e una macchina ne guarda fino a tre). Tieni almeno una macchina libera per ogni operativo che vuoi mandare nel passato, e crediti per il viaggio e per l'alterazione. Poi premi [b]Fine quartier generale[/b].",
+	"attesa_gioco": "Ora le razze giocano il loro turno nell'ordine: mandano operativi nel passato (li vedi volare dalla piattaforma del presente alle tessere), cercano e combattono, alterano eventi. Il diario in basso racconta tutto.",
+	"gioco:movimento": "Il tuo [b]movimento[/b]. Tocca il tuo agente o la tua squadra sulla base Zytal: si illuminano le tessere dove puoi mandarlo con i crediti che hai. Il costo dipende dalla colonna. Se la tessera è coperta, si gira. Un buon inizio: una tessera della sottozona dove sai (o speri) che ci sia un evento da invertire, e che costi poco. Quando hai finito, premi [b]Fine movimento[/b].",
+	"opposizione": "Un'altra razza è arrivata in una tessera dove ci sei anche tu: devi dichiarare se ti [b]opponi[/b]. Se ti opponi, non potrà alterare l'evento né ruotare la tessera finché non ti avrà eliminato. Opporsi conviene quando quella modifica ti danneggerebbe (la scheda della tessera mostra gli effetti).",
+	"gioco:scontri": "[b]Ricerca e combattimento[/b]. Nelle tessere dove ci sono operativi di altre razze puoi cercarli e poi attaccarli. Le probabilità di successo sono scritte sui pulsanti. Ricorda: chi si oppone blocca le tue modifiche in quella tessera, quindi va eliminato. Se non c'è nessuno, passa oltre.",
+	"gioco:modifiche": "[b]Modifiche[/b]: nelle tessere dove sei e nessuno si oppone puoi [b]invertire l'evento[/b] (il costo è sulla tessera) e/o [b]ruotare la tessera[/b] (3 crediti) per collegare o scollegare le tecnologie. Il pannello mostra in anteprima che cosa succede ai PV e alle tecnologie. Gli Zytal guadagnano molto invertendo le Guerre Zytal-Buralti! Poi premi [b]Fine turno[/b]: i punti si aggiornano.",
+	"posto": "Inizia un nuovo turno e scegli la tua [b]posizione nell'ordine di gioco[/b]: sceglie per prima la razza con meno PV. Di solito conviene giocare tardi, per vedere che cosa fanno gli altri e rispondere.",
+	"fine": "La partita è finita: il Viaggio nel Tempo si è spezzato e la storia si è fermata. Guarda i risultati e il replay continuo di tutta la partita. Ora conosci il gioco: prova una partita normale, magari con amici online!",
+}

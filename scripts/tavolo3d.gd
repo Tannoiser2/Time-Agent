@@ -1,0 +1,808 @@
+class_name Tavolo3D
+extends Node3D
+## Il cono del tempo in 3D (grafica Reborn): tessere esagonali scure, flussi temporali come scie luminose
+## colorate, nodi temporali in cristallo al centro di ogni esagono, invenzioni originali come sfere dalla
+## parte del passato, indicatori di stato come piloni dalla parte del presente, operativi olografici.
+## Il passato è lontano dalla camera, il presente è vicino: la piattaforma del presente ospita le basi delle razze.
+## Le pedine restano ferme sul tavolo con il loro orientamento (nessun cartello che segue la camera).
+
+const T := preload("res://scripts/dati_tessere.gd")
+const D := preload("res://scripts/dati.gd")
+const RAGGIO := 0.97
+const ALTEZZA := 0.10
+
+var R: Regole
+var camera: Camera3D
+var bersaglio := Vector3(0, 0, 3.2)
+var yaw := 0.0
+var pitch := deg_to_rad(56.0)
+var dist := 29.0
+var tocco := ToccoMappa.new()
+var font: Font
+
+var nodi_tess := []          # Node3D per esagono
+var stato_disegnato := []    # firma dell'ultimo disegno di ogni tessera
+var luci_evid := {}          # nodo -> MeshInstance3D anello di evidenza
+var pedine := {}             # id unità -> Node3D
+var sfere_inv := []
+var piloni := []
+var basi := {}               # razza -> Node3D base nel presente
+var mat_cache := {}
+var shader_flusso: Shader
+var scelta_id := -1
+var _premuto := Vector2.ZERO
+var _trascina := false
+var _tasto := -1
+
+signal cliccato(nodo: int, id_unita: int)
+
+# ------------------------------------------------------------------ geometria
+
+static func centro(h: int) -> Vector3:
+	var e: Dictionary = T.ESAGONI[h]
+	return Vector3(-(float(e["r"]) - 8.0) * 1.5, 0.0, float(e["k"]) * 0.8660254 - 6.06)
+
+## direzione del lato d (0 E verso il presente, poi in senso orario sulla Planning Map) nel mondo
+static func dir_lato(d: int) -> Vector3:
+	var a := deg_to_rad(d * 60.0)
+	return Vector3(-sin(a), 0, cos(a))
+
+func pos_invenzione(t: int) -> Vector3:
+	var s := Vector3.ZERO
+	var ps: Array = T.PORTE_INVENZIONI[str(t)]
+	for p in ps:
+		s += centro(int(p[0]))
+	s /= ps.size()
+	return s + Vector3(0, 0.35, -2.2)
+
+func pos_indicatore(i: int) -> Vector3:
+	var ps: Array = T.INDICATORI[i][2]
+	var s := Vector3.ZERO
+	for p in ps:
+		s += centro(int(p[0])) + dir_lato(int(p[1])) * 0.85
+	s /= ps.size()
+	return s + Vector3(0, 0, 1.25)
+
+func pos_base(r: int) -> Vector3:
+	var idx: int = R.S["razze"].find(r)
+	var n: int = R.S["razze"].size()
+	return Vector3((idx - (n - 1) / 2.0) * 2.9, 0.0, 10.6)
+
+func pos_nodo(n: int) -> Vector3:
+	if n >= Regole.INV:
+		return pos_invenzione(n - Regole.INV)
+	if n >= 0:
+		return centro(n)
+	return Vector3.ZERO
+
+# ------------------------------------------------------------------ materiali
+
+func mat(col: Color, emissione := 0.0, metallo := 0.2, rugosita := 0.5, alfa := 1.0) -> StandardMaterial3D:
+	var k := "%s_%s_%s_%s_%s" % [col.to_html(), emissione, metallo, rugosita, alfa]
+	if mat_cache.has(k):
+		return mat_cache[k]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(col.r, col.g, col.b, alfa)
+	m.metallic = metallo
+	m.roughness = rugosita
+	if emissione > 0:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = emissione
+	if alfa < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_cache[k] = m
+	return m
+
+func mat_flusso(col: Color, forza := 1.0) -> ShaderMaterial:
+	var k := "fl_%s_%s" % [col.to_html(), forza]
+	if mat_cache.has(k):
+		return mat_cache[k]
+	var m := ShaderMaterial.new()
+	m.shader = shader_flusso
+	m.set_shader_parameter("colore", col)
+	m.set_shader_parameter("forza", forza)
+	mat_cache[k] = m
+	return m
+
+# ------------------------------------------------------------------ costruzione
+
+func costruisci(regole: Regole, f: Font) -> void:
+	R = regole
+	font = f
+	for c in get_children():
+		c.queue_free()
+	nodi_tess.clear()
+	stato_disegnato.clear()
+	pedine.clear()
+	sfere_inv.clear()
+	piloni.clear()
+	basi.clear()
+	luci_evid.clear()
+	shader_flusso = Shader.new()
+	shader_flusso.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform vec4 colore : source_color;
+uniform float forza = 1.0;
+varying float lungo;
+void vertex() { lungo = VERTEX.z; }
+void fragment() {
+	float p = 0.62 + 0.38 * sin(lungo * 14.0 - TIME * 3.2);
+	ALBEDO = colore.rgb * p * forza * 1.35;
+}
+"""
+	# ambiente: spazio profondo, luce morbida (niente bianchi bruciati)
+	var amb := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#04050d")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#3a4270")
+	env.ambient_light_energy = 0.8
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.95
+	env.glow_enabled = true
+	env.glow_intensity = 0.55
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 0.9
+	amb.environment = env
+	add_child(amb)
+	var sole := DirectionalLight3D.new()
+	sole.light_color = Color("#c9d4ff")
+	sole.light_energy = 0.55
+	sole.rotation_degrees = Vector3(-58, 25, 0)
+	add_child(sole)
+	var riflesso := OmniLight3D.new()
+	riflesso.light_color = Color("#6a4cff")
+	riflesso.light_energy = 0.8
+	riflesso.omni_range = 30
+	riflesso.position = Vector3(0, 6, -10)
+	add_child(riflesso)
+	camera = Camera3D.new()
+	camera.fov = 45
+	camera.far = 300
+	add_child(camera)
+	_stelle()
+	_piano()
+	for h in T.ESAGONI.size():
+		var n := Node3D.new()
+		n.position = centro(h)
+		add_child(n)
+		nodi_tess.append(n)
+		stato_disegnato.append("")
+	for t in 7:
+		_invenzione(t)
+	for i in T.INDICATORI.size():
+		_pilone(i)
+	for r in R.S["razze"]:
+		_base(r)
+	_scritte_tabellone()
+	aggiorna_camera()
+
+func _stelle() -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var sf := SphereMesh.new()
+	sf.radius = 0.06
+	sf.height = 0.12
+	sf.radial_segments = 6
+	sf.rings = 3
+	mm.mesh = sf
+	mm.instance_count = 900
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	for i in mm.instance_count:
+		var v := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 1), rng.randf_range(-1, 1)).normalized() * rng.randf_range(70, 120)
+		var s := rng.randf_range(0.5, 1.8)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), v))
+		mm.set_instance_color(i, Color(0.7, 0.8, 1.0).lerp(Color(1.0, 0.75, 0.9), rng.randf()) * rng.randf_range(0.6, 1.4))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	mi.material_override = m
+	add_child(mi)
+
+func _piano() -> void:
+	# lastra del cono del tempo, leggermente sotto le tessere, con il bordo luminoso del presente
+	var base := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(26, 0.2, 24)
+	base.mesh = bm
+	base.position = Vector3(0, -0.2, 0.8)
+	base.material_override = mat(Color("#0b0e22"), 0.0, 0.6, 0.35)
+	add_child(base)
+	var linea := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(24, 0.04, 0.08)
+	linea.mesh = lm
+	linea.position = Vector3(0, 0.0, 7.0)
+	linea.material_override = mat_flusso(Color("#5ff3ff"), 0.9)
+	add_child(linea)
+	# piattaforma del presente
+	var pres := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(26, 0.16, 4.6)
+	pres.mesh = pm
+	pres.position = Vector3(0, -0.15, 10.6)
+	pres.material_override = mat(Color("#141a3a"), 0.0, 0.7, 0.3)
+	add_child(pres)
+	# alloggiamenti vuoti per ogni esagono
+	for h in T.ESAGONI.size():
+		var s := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = RAGGIO + 0.05
+		c.bottom_radius = RAGGIO + 0.05
+		c.height = 0.06
+		c.radial_segments = 6
+		s.mesh = c
+		s.position = centro(h) + Vector3(0, -0.04, 0)
+		s.rotation.y = deg_to_rad(30)
+		s.material_override = mat(Color("#4a5bd0"), 0.7)
+		add_child(s)
+
+func _scritta(testo: String, pos: Vector3, dim := 32, col := Color.WHITE, larghezza := 0.0) -> Label3D:
+	var l := Label3D.new()
+	l.text = testo
+	l.font = font
+	l.font_size = dim
+	l.pixel_size = 0.006
+	l.modulate = col
+	l.outline_size = 6
+	l.outline_modulate = Color(0, 0, 0, 0.8)
+	l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	l.rotation_degrees = Vector3(-90, 0, 0)
+	l.position = pos
+	l.double_sided = false
+	if larghezza > 0:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD
+		l.width = larghezza
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(l)
+	return l
+
+func _scritte_tabellone() -> void:
+	var zone_fatte := {}
+	for h in T.ESAGONI.size():
+		var z: int = T.ESAGONI[h]["z"]
+		if zone_fatte.has(z):
+			continue
+		zone_fatte[z] = true
+		var x := -(float(z) * 2.0 - 0.5 - 8.0) * 1.5 + (0.75 if z == 4 else 0.0)
+		if z == 4:
+			x = 0.0
+		_scritta("ZONA %d" % z, Vector3(x, 0.02, -8.6), 44, Color("#8fa6ff"))
+	_scritta("IL PASSATO", Vector3(0, 0.02, -10.4), 70, Color("#b08cff"))
+	_scritta("IL PRESENTE", Vector3(0, 0.02, 8.9), 52, Color("#5ff3ff"))
+	# costi di viaggio per colonna
+	for k in 15:
+		var z := float(k) * 0.8660254 - 6.06
+		_scritta(str(D.COSTO_COLONNA[k]), Vector3(-12.2, 0.02, z), 30, Color("#ffd36b"))
+		_scritta(str(D.COSTO_COLONNA[k]), Vector3(12.2, 0.02, z), 30, Color("#ffd36b"))
+
+func _invenzione(t: int) -> void:
+	var n := Node3D.new()
+	n.position = pos_invenzione(t)
+	add_child(n)
+	var sf := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.42
+	sm.height = 0.84
+	sf.mesh = sm
+	sf.material_override = mat(D.TEC_COLORE[t], 1.6, 0.1, 0.2)
+	n.add_child(sf)
+	var anello := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.5
+	tm.outer_radius = 0.58
+	anello.mesh = tm
+	anello.material_override = mat(Color("#ff2d2d"), 2.0)
+	anello.visible = false
+	anello.name = "inversione"
+	n.add_child(anello)
+	var et := _scritta(D.TEC_BREVE[t] + "\n%d" % D.INV_COSTO[t], n.position + Vector3(0, 0.05, -0.85), 26, D.TEC_COLORE[t].lightened(0.3))
+	sfere_inv.append(n)
+	for p in T.PORTE_INVENZIONI[str(t)]:
+		var a := n.position
+		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, 0.12, 0)
+		_tubo(a, b, D.TEC_COLORE[t], 0.035)
+
+func _pilone(i: int) -> void:
+	var t: int = T.INDICATORI[i][0]
+	var n := Node3D.new()
+	n.position = pos_indicatore(i)
+	add_child(n)
+	var c := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.16
+	cm.bottom_radius = 0.24
+	cm.height = 0.7
+	cm.radial_segments = 6
+	c.mesh = cm
+	c.position.y = 0.35
+	c.name = "corpo"
+	n.add_child(c)
+	piloni.append(n)
+	_scritta(D.TEC_BREVE[t], n.position + Vector3(0, 0.02, 0.55), 22, D.TEC_COLORE[t])
+	for p in T.INDICATORI[i][2]:
+		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, 0.12, 0)
+		_tubo(n.position + Vector3(0, 0.1, 0), b, D.TEC_COLORE[t].darkened(0.3), 0.025)
+
+func _tubo(a: Vector3, b: Vector3, col: Color, r := 0.03) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var c := BoxMesh.new()
+	var l := a.distance_to(b)
+	c.size = Vector3(r * 2, r * 2, l)
+	m.mesh = c
+	m.material_override = mat_flusso(col, 0.8)
+	add_child(m)
+	m.position = (a + b) / 2.0
+	if l > 0.001:
+		m.look_at_from_position((a + b) / 2.0, b, Vector3.UP if absf((b - a).normalized().y) < 0.99 else Vector3.RIGHT)
+	return m
+
+func _base(r: int) -> void:
+	var n := Node3D.new()
+	n.position = pos_base(r)
+	add_child(n)
+	var p := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = 1.2
+	c.bottom_radius = 1.28
+	c.height = 0.1
+	c.radial_segments = 6
+	p.mesh = c
+	p.material_override = mat(D.COLORE[r].darkened(0.55), 0.35, 0.5, 0.4)
+	n.add_child(p)
+	_scritta(D.NOME_RAZZA[r].to_upper(), n.position + Vector3(0, 0.08, 1.05), 30, D.COLORE[r].lightened(0.25))
+	basi[r] = n
+
+# ------------------------------------------------------------------ aggiornamento
+
+## razza_vista: chi guarda (per mostrare le tessere che conosce)
+func aggiorna(razza_vista := -1) -> void:
+	if R == null:
+		return
+	for h in T.ESAGONI.size():
+		var st: Dictionary = R.S["tess"][h]
+		var noto := razza_vista >= 0 and R.conosce(razza_vista, h) and not bool(st["su"])
+		var firma := "%s_%s_%s_%s" % [st["su"], st["rot"], st["inv"], noto]
+		if firma != stato_disegnato[h]:
+			stato_disegnato[h] = firma
+			_disegna_tessera(h, noto)
+	for t in 7:
+		var inv: bool = R.S["inv_orig"][t]
+		sfere_inv[t].get_node("inversione").visible = inv
+		sfere_inv[t].get_child(0).material_override = mat(D.TEC_COLORE[t] if not inv else D.TEC_COLORE[t].darkened(0.7), 1.6 if not inv else 0.3, 0.1, 0.2)
+	var accesi := R.indicatori_accesi(true)
+	for i in piloni.size():
+		var t: int = T.INDICATORI[i][0]
+		var c: MeshInstance3D = piloni[i].get_node("corpo")
+		c.material_override = mat(D.TEC_COLORE[t], 2.2, 0.1, 0.2) if accesi[i] else mat(Color("#2b2f45"), 0.0, 0.3, 0.6)
+	_aggiorna_pedine()
+
+func _disegna_tessera(h: int, noto: bool) -> void:
+	var n: Node3D = nodi_tess[h]
+	for c in n.get_children():
+		c.queue_free()
+	var st: Dictionary = R.S["tess"][h]
+	var tt: Dictionary = T.TESSERE[int(st["t"])]
+	var corpo := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = RAGGIO
+	cm.bottom_radius = RAGGIO
+	cm.height = ALTEZZA
+	cm.radial_segments = 6
+	corpo.mesh = cm
+	corpo.rotation.y = deg_to_rad(30)
+	n.add_child(corpo)
+	if not bool(st["su"]):
+		corpo.material_override = mat(Color("#3a2f7a"), 0.18, 0.5, 0.35)
+		var sub: String = T.ESAGONI[h]["sub"]
+		var l := _scritta_figlia(n, sub, Vector3(0, ALTEZZA / 2 + 0.01, 0), 44, Color("#a99cff"))
+		if noto:
+			var c := R.cosa(h)
+			var testo := "senza eventi"
+			if c.begins_with("ev:"):
+				testo = D.EVENTI[c.substr(3)]["breve"]
+			elif c.begins_with("inv:"):
+				testo = D.TEC_BREVE[R.invenzione_di(h)] + " II"
+			l.position.z = -0.25
+			_scritta_figlia(n, testo, Vector3(0, ALTEZZA / 2 + 0.01, 0.25), 24, Color("#ffd36b"))
+		return
+	corpo.material_override = mat(Color("#121736"), 0.05, 0.65, 0.25)
+	var g := Node3D.new()
+	g.rotation.y = -deg_to_rad(int(st["rot"]) * 60.0)
+	n.add_child(g)
+	for d in 6:
+		var m: int = tt["raggi"][d]
+		_raggio(g, d, m)
+	# bordo nero originale come piccolo segno sul lato
+	var segno := MeshInstance3D.new()
+	var sb := BoxMesh.new()
+	sb.size = Vector3(0.7, 0.03, 0.05)
+	segno.mesh = sb
+	var dn := dir_lato(int(tt["nero"]))
+	segno.position = dn * 0.86 + Vector3(0, ALTEZZA / 2 + 0.01, 0)
+	segno.rotation.y = atan2(dn.x, dn.z)
+	segno.material_override = mat(Color("#000000"), 0.0, 0.2, 0.8)
+	g.add_child(segno)
+	# nodo temporale centrale
+	var c2 := R.cosa(h)
+	var speciale := c2 != ""
+	var cr := MeshInstance3D.new()
+	var crm := CylinderMesh.new()
+	crm.top_radius = 0.30 if speciale else 0.24
+	crm.bottom_radius = 0.34 if speciale else 0.26
+	crm.height = 0.26 if speciale else 0.08
+	crm.radial_segments = 6
+	cr.mesh = crm
+	cr.position.y = ALTEZZA / 2 + crm.height / 2
+	cr.rotation.y = deg_to_rad(30)
+	var col_nodo := Color("#9aa7ff")
+	var inv_tec := R.invenzione_di(h)
+	if inv_tec >= 0:
+		col_nodo = D.TEC_COLORE[inv_tec]
+	elif c2.begins_with("ev:"):
+		col_nodo = Color("#c9b98f")
+	cr.material_override = mat(col_nodo, 0.35 if speciale else 0.15, 0.3, 0.3, 0.9)
+	n.add_child(cr)
+	if speciale:
+		var testo2 := ""
+		var costo := R.costo_alterazione(h)
+		if c2.begins_with("ev:"):
+			testo2 = D.EVENTI[c2.substr(3)]["breve"]
+		else:
+			testo2 = D.TEC_BREVE[inv_tec] + " II"
+		_scritta_figlia(n, testo2, Vector3(0, 0.42, 0.56), 26, Color.WHITE)
+		_scritta_figlia(n, str(costo), Vector3(0, 0.42, -0.5), 26, Color("#ffd36b"))
+	if bool(st["inv"]):
+		var an := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.36
+		tm.outer_radius = 0.46
+		an.mesh = tm
+		an.position.y = 0.3
+		an.material_override = mat(Color("#ff2d2d"), 2.4, 0.1, 0.3)
+		n.add_child(an)
+
+func _scritta_figlia(padre: Node3D, testo: String, pos: Vector3, dim: int, col: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = testo
+	l.font = font
+	l.font_size = dim
+	l.pixel_size = 0.006
+	l.modulate = col
+	l.outline_size = 8
+	l.outline_modulate = Color(0, 0, 0, 0.9)
+	l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	l.rotation_degrees = Vector3(-90, 0, 0)
+	l.position = pos
+	padre.add_child(l)
+	return l
+
+func _raggio(g: Node3D, d: int, m: int) -> void:
+	if m == 0:
+		return
+	var dir := dir_lato(d)
+	var lato := Vector3(dir.z, 0, -dir.x)
+	var r0 := 0.30
+	var r1 := 0.84
+	var lung := r1 - r0
+	var tec := -1
+	for t in 7:
+		if t != 3 and (m & (1 << t)) != 0:
+			tec = t
+	var tt := (m & 8) != 0
+	var strisce := []
+	if tec >= 0:
+		strisce.append([-0.1, D.TEC_COLORE[tec]])
+		strisce.append([0.1, D.TEC_COLORE[tec]])
+	if tt:
+		strisce.append([0.0, D.TEC_COLORE[3]])
+	for s in strisce:
+		var mi := MeshInstance3D.new()
+		var b := BoxMesh.new()
+		b.size = Vector3(0.055, 0.025, lung)
+		mi.mesh = b
+		mi.position = dir * (r0 + lung / 2) + lato * float(s[0]) + Vector3(0, ALTEZZA / 2 + 0.015, 0)
+		mi.rotation.y = atan2(dir.x, dir.z)
+		mi.material_override = mat_flusso(s[1], 1.0)
+		g.add_child(mi)
+
+# ------------------------------------------------------------------ pedine
+
+func _figura(col: Color, squadra: bool) -> Node3D:
+	var n := Node3D.new()
+	n.scale = Vector3(1.45, 1.45, 1.45)
+	var disco := MeshInstance3D.new()
+	var dm := CylinderMesh.new()
+	dm.top_radius = 0.2 if squadra else 0.14
+	dm.bottom_radius = dm.top_radius
+	dm.height = 0.03
+	disco.mesh = dm
+	disco.material_override = mat(col, 0.8, 0.1, 0.3)
+	disco.name = "disco"
+	n.add_child(disco)
+	var posti := [Vector3(-0.08, 0, 0), Vector3(0.08, 0, 0.02)] if squadra else [Vector3.ZERO]
+	for p in posti:
+		var corpo := MeshInstance3D.new()
+		var cm := CapsuleMesh.new()
+		cm.radius = 0.06
+		cm.height = 0.26
+		corpo.mesh = cm
+		corpo.position = p + Vector3(0, 0.16, 0)
+		corpo.material_override = mat(col, 0.22, 0.3, 0.35)
+		n.add_child(corpo)
+		var testa := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.055
+		sm.height = 0.11
+		testa.mesh = sm
+		testa.position = p + Vector3(0, 0.34, 0)
+		testa.material_override = mat(col.lightened(0.2), 0.3, 0.3, 0.35)
+		n.add_child(testa)
+		if squadra:
+			var arma := MeshInstance3D.new()
+			var am := BoxMesh.new()
+			am.size = Vector3(0.025, 0.025, 0.16)
+			arma.mesh = am
+			arma.position = p + Vector3(0.05, 0.2, -0.07)
+			arma.material_override = mat(Color("#dfe6ff"), 1.0)
+			n.add_child(arma)
+	return n
+
+func posto_unita(u: Dictionary, indice: int, totale: int) -> Vector3:
+	var n := int(u["pos"])
+	if n == Regole.PRESENTE:
+		var b := pos_base(int(u["r"]))
+		var col := indice % 6
+		var riga := indice / 6
+		return b + Vector3((col - 2.5) * 0.36, 0.08, -0.4 + riga * 0.42)
+	var c := pos_nodo(n)
+	var raggio := 0.55 if n < Regole.INV else 0.7
+	var ang := TAU * float(indice) / maxf(1.0, totale) + 0.5
+	return c + Vector3(cos(ang) * raggio, 0.09 if n < Regole.INV else -0.2, sin(ang) * raggio)
+
+func _aggiorna_pedine() -> void:
+	var presenti := {}
+	var per_nodo := {}
+	for u in R.S["unita"]:
+		var chiave := int(u["pos"]) if int(u["pos"]) != Regole.PRESENTE else -100 - int(u["r"])
+		if not per_nodo.has(chiave):
+			per_nodo[chiave] = []
+		per_nodo[chiave].append(u)
+	for k in per_nodo:
+		var l: Array = per_nodo[k]
+		for i in l.size():
+			var u: Dictionary = l[i]
+			var id := int(u["id"])
+			presenti[id] = true
+			if not pedine.has(id):
+				var f := _figura(D.COLORE[int(u["r"])], int(u["t"]) == 1)
+				add_child(f)
+				f.position = posto_unita(u, i, l.size())
+				pedine[id] = f
+			var dest := posto_unita(u, i, l.size())
+			var ped: Node3D = pedine[id]
+			if ped.has_meta("anim") and bool(ped.get_meta("anim")):
+				continue
+			ped.position = dest
+			var disco: MeshInstance3D = ped.get_node("disco")
+			disco.material_override = mat(Color.WHITE if id == scelta_id else D.COLORE[int(u["r"])], 1.6 if id == scelta_id else 0.8, 0.1, 0.3)
+	for id in pedine.keys():
+		if not presenti.has(id):
+			pedine[id].queue_free()
+			pedine.erase(id)
+	# macchine del tempo nelle basi: anelli accesi (libere) e spenti (usate)
+	for r in basi:
+		var b: Node3D = basi[r]
+		for c in b.get_children():
+			if c.has_meta("tm"):
+				c.queue_free()
+		var tot := int(R.S["tm"][r])
+		var usate := int(R.S["tm_usate"][r])
+		for i in tot:
+			var an := MeshInstance3D.new()
+			var tm := TorusMesh.new()
+			tm.inner_radius = 0.12
+			tm.outer_radius = 0.17
+			an.mesh = tm
+			an.set_meta("tm", true)
+			an.position = Vector3((i - (tot - 1) / 2.0) * 0.34, 0.3, 0.62)
+			an.rotation_degrees = Vector3(0, 0, 90)
+			var libera := i >= usate
+			an.material_override = mat(Color("#5ff3ff") if libera else Color("#334"), 1.8 if libera else 0.0)
+			b.add_child(an)
+
+## animazione di un salto nel tempo o di uno spostamento: la pedina vola lungo il percorso
+func anima(id: int, punti: Array, durata := 0.9) -> void:
+	if not pedine.has(id) or punti.is_empty():
+		return
+	var p: Node3D = pedine[id]
+	p.set_meta("anim", true)
+	var tw := create_tween()
+	var passo := durata / punti.size()
+	for q in punti:
+		var alto: Vector3 = (p.position + q) / 2.0 + Vector3(0, 0.8, 0)
+		tw.tween_property(p, "position", alto, passo * 0.45).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(p, "position", q, passo * 0.55).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func(): p.set_meta("anim", false))
+
+func lampo(pos: Vector3, col: Color, dim := 1.0) -> void:
+	var m := MeshInstance3D.new()
+	var s := SphereMesh.new()
+	s.radius = 0.4 * dim
+	s.height = 0.8 * dim
+	m.mesh = s
+	var mt := StandardMaterial3D.new()
+	mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mt.albedo_color = Color(col.r * 1.4, col.g * 1.4, col.b * 1.4, 0.9)
+	mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.material_override = mt
+	m.position = pos + Vector3(0, 0.3, 0)
+	add_child(m)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(m, "scale", Vector3(3, 3, 3), 0.7)
+	tw.tween_property(mt, "albedo_color:a", 0.0, 0.7)
+	tw.chain().tween_callback(m.queue_free)
+
+# ------------------------------------------------------------------ evidenze
+
+func evidenzia(nodi: Dictionary) -> void:
+	for k in luci_evid.keys():
+		if not nodi.has(k):
+			luci_evid[k].queue_free()
+			luci_evid.erase(k)
+	for k in nodi:
+		var col: Color = nodi[k]
+		if luci_evid.has(k):
+			luci_evid[k].material_override = mat(col, 2.2)
+			continue
+		var an := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.84 if k < Regole.INV else 0.5
+		tm.outer_radius = 0.93 if k < Regole.INV else 0.6
+		tm.rings = 6
+		tm.ring_segments = 6
+		an.mesh = tm
+		an.position = pos_nodo(int(k)) + Vector3(0, 0.08, 0)
+		an.rotation.y = deg_to_rad(30)
+		an.material_override = mat(col, 2.2)
+		add_child(an)
+		luci_evid[k] = an
+
+# ------------------------------------------------------------------ camera e tocco
+
+func aggiorna_camera() -> void:
+	pitch = clampf(pitch, deg_to_rad(18), deg_to_rad(88))
+	dist = clampf(dist, 6.0, 48.0)
+	var o := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
+	camera.position = bersaglio + o
+	camera.look_at(bersaglio, Vector3.UP)
+
+func vista(tipo: String) -> void:
+	match tipo:
+		"alto":
+			yaw = 0.0
+			pitch = deg_to_rad(88)
+			dist = 30.0
+			bersaglio = Vector3(0, 0, 1.5)
+		"presente":
+			yaw = 0.0
+			pitch = deg_to_rad(42)
+			dist = 17.0
+			bersaglio = Vector3(0, 0, 8.0)
+		_:
+			yaw = 0.0
+			pitch = deg_to_rad(56)
+			dist = 29.0
+			bersaglio = Vector3(0, 0, 3.2)
+	aggiorna_camera()
+
+func _sposta_schermo(delta: Vector2) -> void:
+	var f := Vector3(-sin(yaw), 0, -cos(yaw))
+	var dx := Vector3(cos(yaw), 0, -sin(yaw))
+	var k := dist * 0.0016
+	bersaglio -= dx * delta.x * k
+	bersaglio += f * delta.y * k
+	bersaglio.x = clampf(bersaglio.x, -14, 14)
+	bersaglio.z = clampf(bersaglio.z, -12, 14)
+
+## gestisce un evento d'ingresso della vista 3D; ritorna vero se l'ha usato
+func ingresso(e: InputEvent) -> bool:
+	var g := tocco.evento(e)
+	if not g.is_empty():
+		if g["dita"] >= 2 or (g["sposta"] as Vector2) != Vector2.ZERO:
+			if g["dita"] >= 2:
+				dist /= maxf(0.5, g["zoom"])
+				yaw += g["ruota"]
+				pitch += g["inclina"] * 0.006
+				_sposta_schermo(g["sposta"])
+			else:
+				_sposta_schermo(g["sposta"])
+			aggiorna_camera()
+		if g["clic"]:
+			_clic(g["centro"])
+		return true
+	if ToccoMappa.mouse_finto(e):
+		return true
+	if e is InputEventMouseButton:
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
+			dist *= 0.9
+			aggiorna_camera()
+			return true
+		if e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
+			dist *= 1.1
+			aggiorna_camera()
+			return true
+		if e.pressed:
+			_premuto = e.position
+			_trascina = false
+			_tasto = e.button_index
+		else:
+			if not _trascina and e.button_index == MOUSE_BUTTON_LEFT:
+				_clic(e.position)
+			_tasto = -1
+		return true
+	if e is InputEventMouseMotion and _tasto >= 0:
+		if e.position.distance_to(_premuto) > 6:
+			_trascina = true
+		if _trascina:
+			if _tasto == MOUSE_BUTTON_LEFT and not e.shift_pressed:
+				_sposta_schermo(e.relative)
+			else:
+				yaw -= e.relative.x * 0.006
+				pitch += e.relative.y * 0.006
+			aggiorna_camera()
+		return true
+	if e is InputEventMagnifyGesture:
+		dist /= e.factor
+		aggiorna_camera()
+		return true
+	if e is InputEventPanGesture:
+		_sposta_schermo(-e.delta * 8.0)
+		aggiorna_camera()
+		return true
+	return false
+
+func _clic(p: Vector2) -> void:
+	if camera == null:
+		return
+	# prima le pedine (proiezione sullo schermo), poi le tessere
+	var migliore := -1
+	var md := 26.0 * clampf(25.0 / dist, 0.6, 2.0)
+	for id in pedine:
+		var ped: Node3D = pedine[id]
+		if camera.is_position_behind(ped.global_position):
+			continue
+		var s := camera.unproject_position(ped.global_position + Vector3(0, 0.2, 0))
+		var dd := s.distance_to(p)
+		if dd < md:
+			md = dd
+			migliore = int(id)
+	var origine := camera.project_ray_origin(p)
+	var dir := camera.project_ray_normal(p)
+	var nodo := -999
+	if absf(dir.y) > 0.0001:
+		var t := -(origine.y - 0.05) / dir.y
+		var q := origine + dir * t
+		var mig := 999.0
+		for h in T.ESAGONI.size():
+			var d2 := q.distance_to(centro(h))
+			if d2 < mig:
+				mig = d2
+				nodo = h
+		if mig > RAGGIO:
+			nodo = -999
+		for t2 in 7:
+			if q.distance_to(pos_invenzione(t2)) < 0.7:
+				nodo = Regole.INV + t2
+		for r in basi:
+			if q.distance_to(basi[r].position) < 1.3:
+				nodo = -1
+	cliccato.emit(nodo, migliore)
