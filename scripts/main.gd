@@ -1168,12 +1168,14 @@ void fragment() {
 	float g = dot(c.rgb, vec3(0.3, 0.59, 0.11));
 	vec3 seppia = vec3(g * 1.05 + 0.06, g * 0.9 + 0.04, g * 0.7);
 	vec3 col = mix(seppia, c.rgb, smoothstep(0.55, 1.0, s));
-	float d = n2(UV * vec2(7.0, 10.0) + vec2(0.0, TIME * 0.12)) * 0.5 + UV.y * 0.5;
-	float soglia = 1.0 - s;
-	float a = smoothstep(soglia - 0.04, soglia + 0.04, d);
-	float bordo = (1.0 - smoothstep(0.0, 0.05, abs(d - soglia))) * step(0.02, soglia) * step(soglia, 0.98);
 	vec3 carta = vec3(0.62, 0.56, 0.46);
-	col = mix(carta, col, a) + vec3(1.0, 0.85, 0.5) * bordo * 0.6;
+	// prima la foto si scolora e diventa trasparente, poi sotto metà dei punti si dissolve dall'alto
+	col = mix(carta, col, 0.35 + 0.65 * s);
+	float d = n2(UV * vec2(7.0, 10.0) + vec2(0.0, TIME * 0.12)) * 0.35 + UV.y * 0.65;
+	float soglia = clamp((0.5 - s) * 1.3, 0.0, 1.0);
+	float a = smoothstep(soglia - 0.03, soglia + 0.03, d);
+	float bordo = (1.0 - smoothstep(0.0, 0.025, abs(d - soglia))) * step(0.01, soglia);
+	col = mix(carta, col, a) + vec3(1.0, 0.85, 0.5) * bordo * 0.45;
 	COLOR = vec4(col, c.a);
 }"""
 	var m := ShaderMaterial.new()
@@ -1362,7 +1364,7 @@ func _menu(w: float, h: float) -> void:
 	for v in voci:
 		_btn(radice, x0, y, pw, 62, v[0], v[1], v[2], 24)
 		y += 78
-	_lab(radice, 0, h - 44, w, "Time Agent di Thomas Lehmann (1992). Versione digitale Reborn per la ludoteca.", 16, GRIGIO, font_b, HORIZONTAL_ALIGNMENT_CENTER)
+	_lab(radice, 0, h - 44, w, "Time Agent di Thomas Lehmann (1992). Versione digitale Reborn per la ludoteca.", _dim_adatta("Time Agent di Thomas Lehmann (1992). Versione digitale Reborn per la ludoteca.", font_b, 16, w - 16), GRIGIO, font_b, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _nome_tipo(t: String) -> String:
 	return {"umano": "Tu (su questo schermo)", "ia": "Computer", "casa": "Online da casa"}.get(t, t)
