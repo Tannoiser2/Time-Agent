@@ -1177,14 +1177,16 @@ func _testo_fase() -> String:
 func _tecnologie(padre: Control, x: float, y: float, w: float) -> void:
 	var st := R.stato_attuale()
 	var bw := (w - 6 * 6) / 7.0
+	# stesso ordine del tabellone: zona 7 (Ringiovanimento) a sinistra, zona 1 (Antigravità) a destra
 	for t in 7:
 		var on := bool(st["t%d" % t])
-		var c := _pan(padre, x + t * (bw + 6), y, bw, 40, Color(0.03, 0.04, 0.12, 0.88), D.TEC_COLORE[t] if on else Color("#3a3f5a"), 2, 8)
-		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_esa(c, 6, 8, 24, D.TEC_COLORE[t] if on else Color("#3a3f5a"), on)
-		_lab(c, 34, 2, bw - 38, D.TEC_BREVE[t], 14, TESTO if on else GRIGIO, font_m)
 		# collegata solo grazie alle tessere coperte (presunte collegate, 9.6)
 		var presunta := on and not R.collegata(t, false)
+		var col_t: Color = D.TEC_COLORE[t] if (on and not presunta) else (D.TEC_COLORE[t].darkened(0.55) if on else Color("#3a3f5a"))
+		var c := _pan(padre, x + (6 - t) * (bw + 6), y, bw, 40, Color(0.03, 0.04, 0.12, 0.88), col_t, 2, 8)
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_esa(c, 6, 8, 24, col_t, on and not presunta)
+		_lab(c, 34, 2, bw - 38, D.TEC_BREVE[t], 14, TESTO if on else GRIGIO, font_m)
 		_lab(c, 34, 19, bw - 38, ("presunta" if presunta else "collegata") if on else "scollegata", 12, (Color("#ffd36b") if presunta else VERDE) if on else ROSSO)
 		var tt := t
 		var bt := Button.new()

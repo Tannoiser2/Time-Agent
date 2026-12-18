@@ -403,7 +403,18 @@ func aggiorna(razza_vista := -1) -> void:
 	for t in 7:
 		var inv: bool = R.S["inv_orig"][t]
 		sfere_inv[t].get_node("inversione").visible = inv
-		sfere_inv[t].get_child(0).material_override = mat(D.TEC_COLORE[t] if not inv else D.TEC_COLORE[t].darkened(0.7), 1.6 if not inv else 0.3, 0.1, 0.2)
+		# la sfera brilla solo se la tecnologia arriva davvero al presente; a mezza luce se solo presunta
+		var vera := R.collegata(t, false)
+		var pres := R.collegata(t, true)
+		var lum := 0.25
+		var colr: Color = D.TEC_COLORE[t].darkened(0.65)
+		if not inv and vera:
+			lum = 1.6
+			colr = D.TEC_COLORE[t]
+		elif not inv and pres:
+			lum = 0.7
+			colr = D.TEC_COLORE[t].darkened(0.25)
+		sfere_inv[t].get_child(0).material_override = mat(colr, lum, 0.1, 0.2)
 	var accesi := R.indicatori_accesi(true)
 	for i in piloni.size():
 		var t: int = T.INDICATORI[i][0]
