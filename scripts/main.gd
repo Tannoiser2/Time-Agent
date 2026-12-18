@@ -58,6 +58,10 @@ var tutorial := false
 var tut_visti := {}
 var tut_testo := ""
 var tut_intro := -1
+var tut_passo := 0          # passo corrente del tutorial guidato
+var tut_coda := []          # spiegazioni in attesa (la partita si ferma finché non si preme Continua)
+var tut_cons := ""          # consiglio mostrato nella guida
+var tut_nascosta := false
 var pagina_regole := 0
 var capitolo := 0
 var passa_a := -1
@@ -153,6 +157,9 @@ func _process(d: float) -> void:
 		if banner_t <= 0.0:
 			banner = ""
 			sporco = true
+	if par.has("autotut") and tutorial and not tut_coda.is_empty():
+		tut_coda.clear()
+		sporco = true
 	if not replay.is_empty():
 		_passo_replay(d)
 	elif schermo == "partita" and not ospite and R != null and overlay == "" and passa_a < 0 and tut_intro < 0:
@@ -176,7 +183,7 @@ func _controllo(d: float) -> void:
 		return
 	var tipo := tipo_razza(r)
 	# per gli umani: l'opposizione dei compagni di squadra è automatica, il mantenimento iniziale anche
-	if tipo != "ia":
+	if tipo != "ia" and not par.has("autoumano"):
 		if cd[1] == "opposizione" and R.stessa_squadra(r, R.razza_attiva()):
 			_esegui({"a": "opp", "n": int(R.richiesta_opposizione()[0]), "r": r, "si": false})
 		return
@@ -186,6 +193,8 @@ func _controllo(d: float) -> void:
 		pausa = 0.25 / velocita
 	if tutorial:
 		pausa += 0.25
+		if not tut_coda.is_empty():
+			return
 	if attesa < pausa:
 		return
 	attesa = 0.0
@@ -204,9 +213,14 @@ func _esegui(a: Dictionary) -> bool:
 	for id in tavolo.pedine:
 		prima[id] = tavolo.pedine[id].position
 	var razza := R.razza_attiva()
+	var decisore := int(R.chi_decide()[0])
 	if not R.applica(a):
 		return false
 	azioni.append(a)
+	if tutorial and decisore >= 0 and tipo_razza(decisore) == "umano":
+		_tut_azione(str(a["a"]))
+		if par.has("autoumano"):
+			print("TUT passo ", tut_passo, " dopo ", a["a"], " turno ", R.S["turno"])
 	versione += 1
 	attesa = 0.0
 	consiglio = ""
@@ -218,6 +232,8 @@ func _esegui(a: Dictionary) -> bool:
 func _dopo_azione(prima: Dictionary) -> void:
 	_aggiorna_vista()
 	tavolo.aggiorna(vista)
+	if tutorial:
+		_tut_spunti()
 	for e in R.eventi_ui:
 		match e["e"]:
 			"viaggio":
@@ -367,7 +383,8 @@ func _banner(t: String, durata := 4.0) -> void:
 # ============================================================================ salvataggi e rete
 
 func _pacchetto_salvataggio() -> String:
-	return JSON.stringify({"seme": seme, "scenario": scenario, "gioc": gioc_cfg, "azioni": azioni, "tutorial": tutorial})
+	return JSON.stringify({"seme": seme, "scenario": scenario, "gioc": gioc_cfg, "azioni": azioni, "tutorial": tutorial,
+		"tut_passo": tut_passo, "tut_visti": tut_visti})
 
 func _salva() -> void:
 	if ospite or R == null or not replay.is_empty():
@@ -417,6 +434,9 @@ func _riprendi() -> void:
 	scenario = str(d["scenario"])
 	gioc_cfg = _ripara(d["gioc"])
 	tutorial = bool(d.get("tutorial", false))
+	tut_passo = int(d.get("tut_passo", 0))
+	tut_visti = d.get("tut_visti", {}) if d.get("tut_visti", {}) is Dictionary else {}
+	tut_coda = []
 	R = ricostruisci(salvato)
 	if R == null:
 		return
@@ -590,6 +610,10 @@ func _inizia_schermo_partita() -> void:
 func _avvia_tutorial() -> void:
 	tutorial = true
 	tut_visti = {}
+	tut_passo = 0
+	tut_coda = []
+	tut_cons = ""
+	tut_nascosta = false
 	scenario = "6"
 	posti_cfg = []
 	for i in 6:
@@ -750,21 +774,186 @@ func _chiudi_replay() -> void:
 
 # ============================================================================ tutorial
 
+const TUT_ORD := {"posto": 0, "qg:mantieni": 1, "gioco:movimento": 2, "opposizione": 3, "gioco:scontri": 4, "gioco:modifiche": 5}
+
+## a che punto del turno è il giocatore umano: 0 ordine, 1 suo QG, 1.5 aspetta il suo turno, 2-5 sue fasi, 6 ha finito
+func _tut_posizione() -> float:
+	if bool(R.S["fine"]):
+		return 9.0
+	var umano := -1
+	for rr in R.S["razze"]:
+		if tipo_razza(int(rr)) == "umano":
+			umano = int(rr)
+	match str(R.S["fase"]):
+		"ordine":
+			return 0.0
+		"qg":
+			var io := (R.S["ordine"] as Array).find(umano)
+			if int(R.S["att"]) < io:
+				return 0.5
+			return 1.0 if int(R.S["att"]) == io else 1.2
+		"gioco":
+			var io2 := (R.S["ordine"] as Array).find(umano)
+			if int(R.S["att"]) < io2:
+				return 1.5
+			if int(R.S["att"]) > io2:
+				return 6.0
+			return float(TUT_ORD.get("gioco:" + str(R.S["sotto"]), 2))
+	return 1.0
+
+## passo attivo del tutorial (o {} se in questo momento non c'è niente da spiegare)
+func _tut_attivo() -> Dictionary:
+	if not tutorial or R == null:
+		return {}
+	var passi: Array = Testi.TUTORIAL_PASSI
+	var turno := int(R.S["turno"])
+	var pos := _tut_posizione()
+	# salta i passi rimasti indietro (fasi che non ci sono state o già passate)
+	while tut_passo < passi.size():
+		var st: Dictionary = passi[tut_passo]
+		var sp := float(TUT_ORD[st["f"]])
+		if int(st["t"]) < turno or (int(st["t"]) == turno and sp < pos and not (pos == 1.2 and sp == 1.0)):
+			tut_passo += 1
+		else:
+			break
+	if tut_passo >= passi.size():
+		return {}
+	var p: Dictionary = passi[tut_passo]
+	var cd := R.chi_decide()
+	if int(p["t"]) == turno and int(cd[0]) >= 0 and tipo_razza(int(cd[0])) == "umano" and str(cd[1]) == str(p["f"]):
+		return p
+	return {}
+
+func _tut_azione(a: String) -> void:
+	var p := _tut_attivo()
+	if p.is_empty():
+		return
+	# l'azione può completare anche un passo successivo della stessa fase (se il giocatore anticipa la guida)
+	var passi: Array = Testi.TUTORIAL_PASSI
+	for i in range(tut_passo, passi.size()):
+		var q: Dictionary = passi[i]
+		if int(q["t"]) != int(p["t"]) or str(q["f"]) != str(p["f"]):
+			break
+		if str(q["compito"]) != "" and a in str(q["compito"]).split(","):
+			tut_passo = i + 1
+			tut_cons = ""
+			tavolo.evidenzia({})
+			return
+
+func _tut_spunto(chiave: String, testo: String) -> void:
+	if tut_visti.has(chiave):
+		return
+	tut_visti[chiave] = true
+	tut_coda.append(testo)
+
+## spiegazioni legate a ciò che è appena successo (solo la prima volta)
+func _tut_spunti() -> void:
+	for e in R.eventi_ui:
+		match str(e["e"]):
+			"viaggio":
+				if tipo_razza(int(e["r"])) != "umano":
+					_tut_spunto("viaggio_ia", Testi.TUTORIAL_SPUNTI["viaggio_ia"] % [D.NOME_RAZZA[int(e["r"])], T.ESAGONI[int(e["h"])]["sub"]])
+			"gira":
+				var c := R.cosa(int(e["h"]))
+				var nome := "una tessera senza eventi"
+				if c.begins_with("ev:"):
+					nome = D.EVENTI[c.substr(3)]["nome"]
+				elif c.begins_with("inv:"):
+					nome = "un'invenzione secondaria"
+				_tut_spunto("gira", Testi.TUTORIAL_SPUNTI["gira"] % [T.ESAGONI[int(e["h"])]["sub"], nome])
+			"altera":
+				if tipo_razza(int(e["r"])) != "umano":
+					_tut_spunto("altera_ia", Testi.TUTORIAL_SPUNTI["altera_ia"] % [D.NOME_RAZZA[int(e["r"])], R.nome_nodo(int(e["n"]))])
+			"punti":
+				_tut_spunto("punti", Testi.TUTORIAL_SPUNTI["punti"] % "; ".join(e["cambi"]))
+			"cerca":
+				_tut_spunto("cerca", Testi.TUTORIAL_SPUNTI["cerca"] % ("qualcuno è stato trovato" if not e["esito"]["trovati"].is_empty() else "nessuno è stato trovato"))
+			"attacco":
+				_tut_spunto("attacco", Testi.TUTORIAL_SPUNTI["attacco"] % {"distrutto": "il bersaglio è stato distrutto", "entrambi": "pareggio, eliminati entrambi", "nulla": "nessun effetto"}[str(e["esito"]["esito"])])
+			"girate_tutte":
+				_tut_spunto("girate_tutte", Testi.TUTORIAL_SPUNTI["girate_tutte"])
+
 func _tutorial_fase() -> void:
 	if not tutorial or R == null:
 		return
 	var cd := R.chi_decide()
-	var chiave: String = cd[1]
-	if int(cd[0]) >= 0 and tipo_razza(int(cd[0])) != "umano":
-		chiave = "attesa_" + str(R.S["fase"])
-	if R.S["fase"] == "ordine" and tipo_razza(int(cd[0])) == "umano":
-		chiave = "posto"
-	if bool(R.S["fine"]):
-		chiave = "fine"
-	if Testi.TUTORIAL_FASI.has(chiave) and not tut_visti.has(chiave):
-		tut_visti[chiave] = true
-		tut_testo = Testi.TUTORIAL_FASI[chiave]
-		overlay = "tutorial"
+	if str(R.S["fase"]) == "qg" and int(cd[0]) >= 0 and tipo_razza(int(cd[0])) == "ia":
+		_tut_spunto("qg_ia", Testi.TUTORIAL_SPUNTI["qg_ia"])
+	if str(cd[1]) == "opposizione" and int(cd[0]) >= 0 and tipo_razza(int(cd[0])) == "umano":
+		_tut_spunto("opposizione", Testi.TUTORIAL_SPUNTI["opposizione"])
+	_tut_attivo()
+
+func _tut_consiglio() -> void:
+	var prova := IA.new(R)
+	var a := prova.decidi()
+	tut_cons = "Il computer al tuo posto " + descrivi(a)
+	var n := -1
+	if a.has("h"):
+		n = int(a["h"])
+	elif a.has("n"):
+		n = int(a["n"])
+	tavolo.evidenzia({n: ORO} if n >= 0 else {})
+	sporco = true
+
+## riquadro della guida sopra il tavolo
+func _guida(x: float, y: float, w: float) -> void:
+	if not tutorial or R == null or not replay.is_empty() or overlay != "" or tut_intro >= 0:
+		return
+	var testo := ""
+	var titolo := ""
+	var bottoni := []
+	if not tut_coda.is_empty():
+		titolo = "GUIDA · COSA È SUCCESSO"
+		testo = tut_coda[0]
+		bottoni.append(["Continua", func():
+			tut_coda.pop_front()
+			sporco = true])
+	else:
+		var p := _tut_attivo()
+		if p.is_empty():
+			if tut_passo >= Testi.TUTORIAL_PASSI.size():
+				return
+			var cd := R.chi_decide()
+			if int(cd[0]) < 0 or tipo_razza(int(cd[0])) == "umano":
+				return
+			titolo = "GUIDA"
+			testo = "Sta giocando [b]%s[/b]: osserva le sue mosse sul tavolo e nel diario in basso. Toccherà presto a te." % D.NOME_RAZZA[int(cd[0])]
+		else:
+			titolo = "GUIDA · PASSO %d DI %d · %s" % [tut_passo + 1, Testi.TUTORIAL_PASSI.size(), str(p["tit"]).to_upper()]
+			testo = str(p["testo"])
+			if tut_cons != "":
+				testo += "\n[color=#7fe0ff]%s[/color]" % tut_cons
+			if str(p["compito"]) == "":
+				bottoni.append(["Avanti", func():
+					tut_passo += 1
+					tut_cons = ""
+					sporco = true])
+			if bool(p.get("consiglio", false)):
+				bottoni.append(["Consiglio", _tut_consiglio])
+	if tut_nascosta:
+		var pm := _pan(radice, x, y + 170, 220, 46, Color(0.05, 0.06, 0.18, 0.95), ORO, 2, 10)
+		_btn(pm, 6, 4, 208, 38, "Mostra la guida", func():
+			tut_nascosta = false
+			sporco = true, PANNELLO2, 16)
+		return
+	# altezza secondo la lunghezza del testo (niente barre di scorrimento)
+	var tw0 := w - 32 - (190 if not bottoni.is_empty() else 0)
+	var righe := 0
+	for par_ in testo.split("\n"):
+		righe += 1 + int(par_.length() * 7.3 / maxf(200.0, tw0))
+	var hh := clampf(56.0 + righe * 21.0, 110.0 if bottoni.size() < 2 else 168.0, 300.0)
+	y += 216.0 - hh
+	var g := _pan(radice, x, y, w, hh, Color(0.04, 0.05, 0.15, 0.94), ORO, 2, 12)
+	_lab(g, 16, 10, w - 150, titolo, 17, ORO, font_m)
+	_btn(g, w - 128, 6, 116, 32, "Nascondi", func():
+		tut_nascosta = true
+		sporco = true, PANNELLO2, 14)
+	var tw := w - 32 - (190 if not bottoni.is_empty() else 0)
+	_rtl(g, 16, 40, tw, hh - 48, testo, 16)
+	var by := 44.0
+	for b in bottoni:
+		_btn(g, w - 186, by, 170, 48, b[0], b[1], BTN_AZIONE if b[0] != "Consiglio" else PANNELLO2, 17)
+		by += 58
 
 # ============================================================================ disegno dell'interfaccia
 
@@ -1152,11 +1341,13 @@ func _partita(w: float, h: float) -> void:
 		_pannello_destro(radice, 0, h - 470, w, 470)
 		_tecnologie(radice, 8, alto + 256, w - 16)
 		_diario(radice, 0, h - 470 - basso, w, basso)
+		_guida(8, h - 470 - basso - 226, w - 16)
 		return
 	_pannello_razze(radice, 0, alto, sx, h - alto - basso, false)
 	_pannello_destro(radice, w - dx, alto, dx, h - alto - basso)
 	_tecnologie(radice, sx + 10, alto + 8, w - sx - dx - 20)
 	_diario(radice, 0, h - basso, w, basso)
+	_guida(sx + 10, h - basso - 226, w - sx - dx - 20)
 
 func _testo_fase() -> String:
 	if R == null:
@@ -1916,6 +2107,9 @@ func _prova(tipo: String) -> void:
 					_avvia_replay()
 		"tutorial":
 			_avvia_tutorial()
+			if par.has("salta"):
+				tut_intro = -1
+				velocita = 2.0
 		"fine":
 			posti_cfg = []
 			_adatta_posti()

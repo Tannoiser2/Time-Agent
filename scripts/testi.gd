@@ -233,3 +233,60 @@ const TUTORIAL_FASI := {
 	"posto": "Inizia un nuovo turno e scegli la tua [b]posizione nell'ordine di gioco[/b]: sceglie per prima la razza con meno PV. Di solito conviene giocare tardi, per vedere che cosa fanno gli altri e rispondere.",
 	"fine": "La partita è finita: il Viaggio nel Tempo si è spezzato e la storia si è fermata. Guarda i risultati e il replay continuo di tutta la partita. Ora conosci il gioco: prova una partita normale, magari con amici online!",
 }
+
+## Tutorial guidato: una partita vera con gli Zytal, seguita passo passo.
+## Ogni passo vale in un turno e in una fase in cui decidi tu; «compito» elenca le azioni che lo completano
+## (vuoto: si va avanti con il pulsante). «consiglio»: la guida mostra la mossa suggerita e la evidenzia.
+const TUTORIAL_PASSI := [
+	{"t": 1, "f": "qg:mantieni", "tit": "Il tuo quartier generale",
+	"testo": "Tocca a te. Hai [b]20 crediti[/b]: ogni turno ne ricevi quanti sono i tuoi [b]RP[/b] (punti risorsa). Hai [b]3 macchine del tempo[/b], ognuna utilizzabile una volta per turno, un [b]agente[/b] e una [b]squadra[/b] pronti sulla tua base nel presente.\nNel quartier generale fai tre cose, in quest'ordine: decidi chi resta nel passato (ora nessuno), compri (macchina 25, agente 3, squadra 5) e [b]ricerchi il passato[/b].", "compito": ""},
+	{"t": 1, "f": "qg:mantieni", "tit": "Strategia: quali eventi ti servono",
+	"testo": "Gli Zytal sono stati rovinati dalle tre [b]Guerre Zytal-Buralti[/b]. Invertirle vale moltissimo: la III (zona [b]4c[/b], costo 15) ti dà +3 PV e +6 RP; la II (4b, costo 10) +8 PV e +10 RP; la I (4a, costo 5) +8 PV e +8 RP, e tolgono punti ai Buralti, che sono in testa. Sono eventi «altalena»: ti alzano e abbassano il primo, il doppio dell'effetto sulla classifica.\nTocca una tessera e premi [b]Scheda[/b] per vedere chi guadagna e chi perde.", "compito": ""},
+	{"t": 1, "f": "qg:mantieni", "tit": "Ricerca nel passato",
+	"testo": "Prima di viaggiare conviene [b]sapere dove si trova un evento[/b]: in ogni sottozona le tessere sono mescolate. Una macchina può guardare fino a [b]3 tessere coperte[/b], 1 credito l'una, ma poi non viaggia più in questo turno.\n[color=#ffd36b]Ora tocca a te:[/color] tocca una tessera coperta della zona [b]4c[/b], la più vicina al presente: lì c'è la Guerra Zytal-Buralti III e il viaggio costa poco.", "compito": "ricerca", "consiglio": true},
+	{"t": 1, "f": "qg:mantieni", "tit": "Finisci il quartier generale",
+	"testo": "Le tessere che hai visto sono segnate solo per te, con il nome in giallo: gli altri non le conoscono (le scoprono se ci vai). Puoi guardarne altre due con la stessa macchina, se vuoi.\nTieni due macchine libere: una per l'agente e una per la squadra. Non comprare altro: ti servono crediti per viaggiare e per invertire.\n[color=#ffd36b]Ora tocca a te:[/color] premi [b]Fine quartier generale[/b].", "compito": "fine_qg"},
+	{"t": 1, "f": "gioco:movimento", "tit": "Viaggiare nel passato",
+	"testo": "Ogni tessera costa quanto è scritto ai lati della sua colonna: [b]5 crediti[/b] accanto al presente, fino a [b]75[/b] nel passato più remoto; la squadra paga [b]5 in più[/b]. Ogni viaggio usa una macchina libera.\nSe arrivi su una [b]tessera coperta[/b], la giri: un dado ne decide l'orientamento, e i suoi flussi possono collegare o scollegare le tecnologie per tutti.", "compito": ""},
+	{"t": 1, "f": "gioco:movimento", "tit": "Manda il primo operativo",
+	"testo": "[color=#ffd36b]Ora tocca a te:[/color] tocca il tuo [b]agente[/b] sulla base Zytal, poi la tessera illuminata dove vuoi andare. Se hai trovato la Guerra Zytal-Buralti III, vai lì; altrimenti segui il consiglio qui sotto.\nL'agente è bravo a [b]nascondersi[/b] (4): resta più facilmente vivo se arriva qualcuno. Le squadre invece [b]cercano e combattono[/b] (Zytal: ricerca 4, attacco 3).", "compito": "invia", "consiglio": true},
+	{"t": 1, "f": "gioco:movimento", "tit": "Il secondo viaggio",
+	"testo": "Puoi mandare anche la squadra: in una tessera dove ci sono avversari serve per cercarli e combatterli. Oppure tienila nel presente e risparmia i crediti per invertire l'evento il prossimo turno.\nRicorda: per invertire servono i crediti scritti sulla tessera, [b]dopo[/b] aver pagato il viaggio.\n[color=#ffd36b]Ora tocca a te:[/color] manda la squadra o premi [b]Fine movimento[/b].", "compito": "invia,fine_mov", "consiglio": true},
+	{"t": 1, "f": "gioco:scontri", "tit": "Ricerca e combattimento",
+	"testo": "Se nella tua tessera ci sono operativi di altre razze, prima li [b]cerchi[/b]: tuo valore di ricerca + un dado contro il loro nascondersi + un dado; se arrivi almeno al loro totale, li trovi. Poi puoi [b]attaccarli[/b]: attacco + dado contro difesa + dado; vince il più alto, con il pareggio muoiono entrambi.\nChi si oppone ti impedisce di invertire l'evento finché è vivo.\n[color=#ffd36b]Ora tocca a te:[/color] se non ci sono avversari, premi [b]Fine ricerca e scontri[/b] nel pannello a destra.", "compito": "cerca,attacca,fine_scontri"},
+	{"t": 1, "f": "gioco:modifiche", "tit": "Cambiare il passato",
+	"testo": "Nelle tessere dove sei e nessuno si oppone puoi [b]invertire l'evento[/b] (paghi il costo scritto) e/o [b]ruotare la tessera[/b] (3 crediti) per cambiare i flussi delle tecnologie. Il pannello ti mostra in anticipo come cambiano i punti di tutti.\nI punti si aggiornano [b]alla fine del tuo turno[/b]. Attenzione al [b]Viaggio nel Tempo[/b] (rosso): se lo scolleghi la partita finisce subito, e vince chi è in testa.", "compito": ""},
+	{"t": 1, "f": "gioco:modifiche", "tit": "Chiudi il turno",
+	"testo": "[color=#ffd36b]Ora tocca a te:[/color] se ti bastano i crediti, inverti l'evento; altrimenti premi [b]Fine turno[/b]: il tuo operativo resterà nel passato se lo manterrai nel prossimo quartier generale, e potrai invertirlo con i crediti del turno dopo.", "compito": "altera,ruota,fine_turno", "consiglio": true},
+	{"t": 2, "f": "posto", "tit": "L'ordine di gioco",
+	"testo": "Dal secondo turno l'ordine si sceglie: comincia a scegliere la razza con [b]meno PV[/b], e tu sei la più povera. Giocare [b]tardi[/b] ti fa vedere cosa fanno gli altri e reagire; giocare [b]presto[/b] serve per invertire un evento prima che arrivi qualcuno a opporsi o per chiudere la partita in testa.\n[color=#ffd36b]Ora tocca a te:[/color] scegli la posizione.", "compito": "posto", "consiglio": true},
+	{"t": 2, "f": "qg:mantieni", "tit": "Mantenere gli operativi",
+	"testo": "Gli operativi nel passato restano lì solo se li [b]mantieni[/b]: ognuno occupa una macchina del tempo per tutto il turno. Quelli che non mantieni tornano gratis nel presente. Il gioco li ha già mantenuti per te: toccali nel pannello se vuoi richiamarli.\nUn operativo mantenuto non paga un nuovo viaggio, e nel passato si muove gratis lungo i flussi.", "compito": ""},
+	{"t": 2, "f": "qg:mantieni", "tit": "Economia del tempo",
+	"testo": "Con i crediti di questo turno pensa a cosa ti serve: invertire l'evento dove sei, un nuovo viaggio, una ricerca. Comprare una [b]macchina[/b] (25) conviene solo se hai più operativi che macchine. Gli eventi che danno [b]RP[/b] aumentano le entrate di tutti i turni seguenti: invertili presto.\n[color=#ffd36b]Ora tocca a te:[/color] fai i tuoi acquisti e premi [b]Fine quartier generale[/b].", "compito": "fine_qg", "consiglio": true},
+	{"t": 2, "f": "gioco:movimento", "tit": "Muoversi nel passato",
+	"testo": "Un operativo già nel passato si muove [b]gratis[/b] lungo i flussi di [b]una sola tecnologia[/b]: deve uscire da un lato che ha il colore di quella tecnologia, e può proseguire finché anche le tessere dopo hanno quel flusso. Entrando in una tessera coperta la gira e si ferma. Le sfere delle invenzioni si raggiungono solo da una tessera vicina.\nToccando un tuo operativo si illuminano le destinazioni.", "compito": ""},
+	{"t": 2, "f": "gioco:movimento", "tit": "Le tue mosse",
+	"testo": "[color=#ffd36b]Ora tocca a te:[/color] sposta o manda i tuoi operativi verso gli eventi che vuoi invertire, poi premi [b]Fine movimento[/b]. Se hai dubbi chiedi il consiglio qui sotto: il computer ti dice cosa farebbe al tuo posto.", "compito": "fine_mov", "consiglio": true},
+	{"t": 2, "f": "gioco:modifiche", "tit": "Tecnologie collegate",
+	"testo": "Le sette tecnologie in alto sono [b]collegate[/b] se i loro flussi vanno da un'invenzione a un indicatore del presente: quei flussi pulsano dal passato verso il presente. [b]Presunta[/b] vuol dire collegata solo grazie a tessere ancora coperte. Ogni tecnologia che si scollega o si ricollega cambia PV e RP: tocca la sua scheda per vedere chi ci guadagna.\nInvertire un'invenzione o ruotare una tessera può staccarne una.", "compito": ""},
+	{"t": 2, "f": "gioco:modifiche", "tit": "Inverti!",
+	"testo": "[color=#ffd36b]Ora tocca a te:[/color] se sei sulla Guerra Zytal-Buralti e nessuno si oppone, invertila: la tessera si spegne e il gettone gira al contrario, perché quella guerra non è mai avvenuta. Poi premi [b]Fine turno[/b] e guarda i punti aggiornarsi.", "compito": "fine_turno", "consiglio": true},
+	{"t": 3, "f": "posto", "tit": "Come si vince",
+	"testo": "La partita finisce quando il [b]Viaggio nel Tempo[/b] si scollega davvero (per presunzione si girano prima tutte le tessere coperte). Vince chi ha [b]più PV[/b] in quel momento. Per questo chi è in testa cerca di spezzarlo, girando o ruotando le tessere d'uscita, e chi insegue lo protegge e si oppone.\nIl consiglio delle Note del giocatore: inverti gli eventi altalena, difendi con gli agenti nascosti, chiudi quando sei primo.", "compito": ""},
+	{"t": 3, "f": "posto", "tit": "Ora giochi da solo",
+	"testo": "Hai visto tutto il turno. Da qui la guida interviene solo quando succede qualcosa di nuovo (un'opposizione, un combattimento, una tecnologia che si scollega). Il pulsante [b]Consiglio[/b] in alto è sempre a disposizione, e il [b]Regolamento[/b] spiega ogni regola nel dettaglio.\nBuon viaggio nel tempo, agente.", "compito": "posto"},
+]
+
+## spiegazioni che compaiono la prima volta che succede qualcosa (la partita si ferma finché non premi Continua)
+const TUTORIAL_SPUNTI := {
+	"qg_ia": "Le razze del computer giocano prima di te: ora fanno il loro [b]quartier generale[/b]. Guarda il pannello a sinistra: crediti e macchine cambiano mentre comprano e ricercano.",
+	"viaggio_ia": "%s ha mandato un operativo nel passato (zona %s). I viaggi verso il passato remoto costano molto: chi va lontano punta a un evento importante.",
+	"gira": "Si è girata una tessera in zona %s: %s. Il dado ne ha deciso l'orientamento e i suoi flussi ora fanno parte della rete: guarda se qualche tecnologia in alto ha cambiato stato.",
+	"altera_ia": "%s ha cambiato %s. La tessera si accende se l'evento è di nuovo in vigore, si spegne se non è mai accaduto. I punti di tutti si aggiornano alla fine del suo turno.",
+	"punti": "I punti sono stati aggiornati: %s. Guarda nel pannello a sinistra PV e RP delle razze: chi guadagna RP avrà più crediti da ora in poi.",
+	"cerca": "Ricerca: %s. Un operativo trovato può essere attaccato in questo stesso turno; uno nascosto è al sicuro fino al prossimo tentativo.",
+	"attacco": "Combattimento: %s. Con il pareggio vengono eliminati entrambi: attaccare una squadra forte con un agente è quasi sempre una perdita.",
+	"opposizione": "Un'altra razza è arrivata dove sei tu: ora dichiari se ti [b]opponi[/b]. Se ti opponi non potrà invertire l'evento né ruotare la tessera finché non avrà eliminato i tuoi operativi; ma lei può cercarti e attaccarti. Opporsi conviene quando la sua modifica ti farebbe male.",
+	"girate_tutte": "Il Viaggio nel Tempo sembrava scollegato: si girano tutte le tessere ancora coperte. Se resta scollegato anche così, la partita finisce subito.",
+}
