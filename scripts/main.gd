@@ -426,7 +426,12 @@ func _riprendi() -> void:
 func _pubblica() -> void:
 	if ospite or not rete.web or rete.codice == "" or R == null:
 		return
-	rete.stato({"fase": "gioco", "v": versione, "j": R.salva(), "dadi": dadi_ultimi, "banner": banner})
+	# lo stato pubblicato porta solo le ultime righe del diario (la stanza resta leggera)
+	var copia := R.S.duplicate()
+	var dia: Array = R.S["diario"]
+	copia["diario"] = dia.slice(maxi(0, dia.size() - 40))
+	var j := JSON.stringify({"S": copia, "rng": R.rng.state, "seed": R.rng.seed})
+	rete.stato({"fase": "gioco", "v": versione, "j": j, "dadi": dadi_ultimi, "banner": banner})
 
 func _evento(e: Dictionary) -> void:
 	match e.get("e"):
@@ -1510,7 +1515,10 @@ func _pannello_modifiche(p: Control, yy: float, cw: float, r: int) -> float:
 			var t := _effetto_testo(n, false, g, r, true)
 			if t != "":
 				anteprime += "[b]%d°[/b] %s\n" % [g * 60, t]
-		_rtl(p, 14, yy, cw, minf(130, p.size.y - yy - 80), anteprime if anteprime != "" else "Nessuna rotazione cambia i collegamenti delle tecnologie.", 13, GRIGIO)
+		var ah := minf(130, p.size.y - yy - 80)
+		_rtl(p, 14, yy, cw, ah, anteprime if anteprime != "" else "Nessuna rotazione cambia i collegamenti delle tecnologie.", 13, GRIGIO)
+		yy += minf(ah, 24.0 + anteprime.count("\n") * 18.0)
+	_info_nodo(p, 14, yy + 6, cw, p.size.y - yy - 150)
 	return yy
 
 ## che cosa cambierebbe: tecnologie che si collegano/scollegano e PV della razza
@@ -1748,20 +1756,19 @@ func _fine(w: float, h: float) -> void:
 		cl.append([R.pv_giocatore(g), g])
 	cl.sort()
 	cl.reverse()
-	var y := 150.0
+	var y := 140.0
+	var rh := minf(74.0, 410.0 / maxf(1, cl.size()))
 	for c in cl:
 		var g: int = c[1]
 		var vince: bool = R.S["vinc"].has(g)
 		var gi: Dictionary = R.S["gioc"][g]
 		var x := 40.0
 		for r in gi["razze"]:
-			_img(p, x, y, 64, 64, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
-			x += 68
-		_lab(p, x + 10, y + 16, 520, R.nome_giocatore(g), 21, D.COLORE[int(gi["razze"][0])].lightened(0.2), font_m)
-		_lab(p, 700, y + 14, 160, "%d PV" % c[0], 26, ORO if vince else TESTO, font_t, HORIZONTAL_ALIGNMENT_RIGHT)
-		y += 74
-		if y > 520:
-			break
+			_img(p, x, y, rh - 8, rh - 8, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
+			x += rh - 4
+		_lab(p, x + 10, y + (rh - 36) / 2, 520, R.nome_giocatore(g) + ("   VINCE" if vince else ""), 21, D.COLORE[int(gi["razze"][0])].lightened(0.2), font_m)
+		_lab(p, 700, y + (rh - 40) / 2, 160, "%d PV" % c[0], 26, ORO if vince else TESTO, font_t, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += rh
 	_btn(p, 40, 570, 260, 52, "Replay della partita", _avvia_replay, BTN_AZIONE, 18)
 	_btn(p, 320, 570, 260, 52, "Guarda il tavolo", func():
 		overlay = ""
@@ -1834,7 +1841,7 @@ func _intro_tutorial(w: float, h: float) -> void:
 	var ph := p.size.y
 	var imm := ["res://assets/img/carta_zytal.webp", "res://assets/img/fascia_tempo.webp", "res://assets/img/tec_3.webp", "res://assets/img/ev_zb_war1.webp"]
 	var ih := minf(340.0, ph * 0.38)
-	_img(p, 40, 66, pw - 80, ih, imm[tut_intro % imm.size()], tut_intro == 0)
+	_img(p, 40, 66, pw - 80, ih, imm[tut_intro % imm.size()], tut_intro != 0)
 	_rtl(p, 40, 80 + ih, pw - 80, ph - ih - 170, pagine[tut_intro][1], 18)
 	_btn(p, 40, ph - 76, 200, 54, "Indietro", func():
 		tut_intro = maxi(0, tut_intro - 1)
@@ -1882,13 +1889,16 @@ func _prova(tipo: String) -> void:
 					if a.is_empty() or not R.applica(a):
 						var ripiego := {"qg:mantieni": "fine_qg", "gioco:movimento": "fine_mov", "gioco:scontri": "fine_scontri", "gioco:modifiche": "fine_turno"}
 						var cd := R.chi_decide()
-						if ripiego.has(cd[1]):
-							R.applica({"a": ripiego[cd[1]]})
+						if ripiego.has(cd[1]) and R.applica({"a": ripiego[cd[1]]}):
+							azioni.append({"a": ripiego[cd[1]]})
 					else:
 						azioni.append(a)
 					passi += 1
 				R.S["gioc"][5]["tipo"] = "umano"
 				_inizia_schermo_partita()
+				if par.has("replay"):
+					gioc_cfg = R.S["gioc"].duplicate(true)
+					_avvia_replay()
 		"tutorial":
 			_avvia_tutorial()
 		"fine":

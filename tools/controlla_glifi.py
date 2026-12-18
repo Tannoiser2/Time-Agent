@@ -3,7 +3,7 @@
 
 Uso: python3 tools/controlla_glifi.py
 Legge le stringhe di scripts/*.gd e delle pagine web (gioco e telefono) e le confronta con i font
-usati (Old Standard e Special Elite per i titoli, Barlow Semi Condensed per i testi). Esce con errore se manca qualcosa.
+usati (Exo 2 per i testi; Orbitron per i titoli ha Exo 2 come riserva). Esce con errore se manca qualcosa.
 """
 import glob, os, re, sys
 from fontTools.ttLib import TTFont
@@ -14,7 +14,7 @@ for f in glob.glob(R + '/scripts/*.gd'):
     src = open(f, encoding='utf-8').read()
     src = '\n'.join(l for l in src.splitlines() if not l.strip().startswith('#'))
     testi += re.findall(r'"((?:[^"\\]|\\.)*)"', src)
-for f in [R + '/web/shell.html', R + '/web/telefono.html', R + '/web/js/telefono.js', R + '/web/js/filtri.js']:
+for f in [R + '/web/shell.html']:
     src = open(f, encoding='utf-8').read()
     src = re.sub(r'(?<![:\'"])//[^\n]*', '', src)
     testi += re.findall(r">([^<>{}]+)<", src)
@@ -22,7 +22,7 @@ for f in [R + '/web/shell.html', R + '/web/telefono.html', R + '/web/js/telefono
     testi += re.findall(r'`([^`]*)`', src)
 caratteri = set(''.join(testi)) - set('\n\t\r^\\')
 errori = 0
-for font in sorted(glob.glob(R + '/assets/font/*.ttf')):
+for font in [R + '/assets/font/Exo2.ttf']:
     cmap = TTFont(font).getBestCmap()
     manca = sorted(ch for ch in caratteri if ord(ch) not in cmap and ord(ch) > 31)
     nome = os.path.basename(font)

@@ -411,7 +411,7 @@ func _disegna_tessera(h: int, noto: bool) -> void:
 			elif c.begins_with("inv:"):
 				testo = D.TEC_BREVE[R.invenzione_di(h)] + " II"
 			l.position.z = -0.25
-			_scritta_figlia(n, testo, Vector3(0, ALTEZZA / 2 + 0.01, 0.25), 24, Color("#ffd36b"))
+			_scritta_figlia(n, testo, Vector3(0, ALTEZZA / 2 + 0.01, 0.28), 30, Color("#ffd36b"))
 		return
 	corpo.material_override = mat(Color("#121736"), 0.05, 0.65, 0.25)
 	var g := Node3D.new()
@@ -457,8 +457,8 @@ func _disegna_tessera(h: int, noto: bool) -> void:
 			testo2 = D.EVENTI[c2.substr(3)]["breve"]
 		else:
 			testo2 = D.TEC_BREVE[inv_tec] + " II"
-		_scritta_figlia(n, testo2, Vector3(0, 0.42, 0.56), 26, Color.WHITE)
-		_scritta_figlia(n, str(costo), Vector3(0, 0.42, -0.5), 26, Color("#ffd36b"))
+		_scritta_figlia(n, testo2, Vector3(0, 0.42, 0.58), 34, Color.WHITE)
+		_scritta_figlia(n, str(costo), Vector3(0, 0.42, -0.52), 34, Color("#ffd36b"))
 	if bool(st["inv"]):
 		var an := MeshInstance3D.new()
 		var tm := TorusMesh.new()

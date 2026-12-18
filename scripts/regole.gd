@@ -429,6 +429,7 @@ func _prepara_turno_razza() -> void:
 	S["sotto"] = "movimento"
 	S["opp"] = {}
 	S["alt"] = {}
+	S["scontri"] = {}
 	S["chiede"] = []
 	for u in S["unita"]:
 		u["mossa"] = false
