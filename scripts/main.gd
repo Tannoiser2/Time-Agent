@@ -63,7 +63,18 @@ var tut_coda := []          # spiegazioni in attesa (la partita si ferma finché
 var tut_cons := ""          # consiglio mostrato nella guida
 var tut_nascosta := false
 var pv_vis := {}
-var lab_replay: Label            # punti vittoria mostrati dall'istogramma (animazione)
+var lab_replay: Label
+var duelli := []            # ricerche e combattimenti da mostrare nel pannello destro, uno alla volta
+var duello_t0 := 0
+const DUELLO_DURATA := 3600
+
+func _duello(d: Dictionary) -> void:
+	if not replay.is_empty():
+		return
+	if duelli.is_empty():
+		duello_t0 = Time.get_ticks_msec()
+	duelli.append(d)
+	sporco = true            # punti vittoria mostrati dall'istogramma (animazione)
 var pagina_regole := 0
 var capitolo := 0
 var passa_a := -1
@@ -154,6 +165,10 @@ func _scrivi_file(p: String, t: String) -> void:
 # ============================================================================ ciclo
 
 func _process(d: float) -> void:
+	if not duelli.is_empty() and Time.get_ticks_msec() - duello_t0 > int(DUELLO_DURATA / velocita):
+		duelli.pop_front()
+		duello_t0 = Time.get_ticks_msec()
+		sporco = true
 	if banner_t > 0.0:
 		banner_t -= d
 		if banner_t <= 0.0:
@@ -193,6 +208,8 @@ func _controllo(d: float) -> void:
 	var pausa := 0.55 / velocita
 	if cd[1] == "opposizione":
 		pausa = 0.25 / velocita
+	if not duelli.is_empty():
+		return
 	if tutorial:
 		pausa += 0.25
 		if not tut_coda.is_empty():
@@ -273,12 +290,23 @@ func _dopo_azione(prima: Dictionary) -> void:
 				for t in es["tiri"]:
 					testi.append("%d+%d contro %d+%d %s" % [t["va"] - t["a"], t["a"], t["vb"] - t["b"], t["b"], "trovato" if t["ok"] else "nascosto"])
 				dadi_ultimi = "Ricerca: " + ", ".join(testi)
+				for t in es["tiri"]:
+					_duello({"tipo": "RICERCA", "nodo": R.nome_nodo(int(e["n"])),
+						"a": [int(t["rc"]), int(t["tc"]), "Ricerca", int(t["xa"]), int(t["a"])],
+						"b": [int(t["rb"]), int(t["tb"]), "Nascondersi", int(t["xb"]), int(t["b"])],
+						"esito": "TROVATO: ora si può attaccare" if t["ok"] else "NON TROVATO: resta nascosto",
+						"buono": bool(t["ok"]), "regola": "Ricerca + dado almeno pari a nascondersi + dado"})
 				rete.suono("trovato" if not es["trovati"].is_empty() else "dado")
 			"attacco":
 				var x: Dictionary = e["esito"]
 				dadi_ultimi = "Attacco: %d+%d = %d contro difesa %d+%d = %d (%s)" % [x["ta"] - x["x"], x["x"], x["ta"], x["td"] - x["y"], x["y"], x["td"],
 					{"distrutto": "bersaglio distrutto", "entrambi": "pareggio: distrutti entrambi", "nulla": "nessun effetto"}[x["esito"]]]
 				tavolo.lampo(tavolo.pos_nodo(int(x["n"])), ROSSO if x["esito"] != "nulla" else GRIGIO, 1.2)
+				_duello({"tipo": "COMBATTIMENTO", "nodo": R.nome_nodo(int(x["n"])),
+					"a": [int(x["ra"]), int(x["ua"]), "Attacco", int(x["va"]), int(x["x"])],
+					"b": [int(x["rd"]), int(x["ud"]), "Difesa", int(x["vd"]), int(x["y"])],
+					"esito": {"distrutto": "DIFENSORE DISTRUTTO", "entrambi": "PAREGGIO: ELIMINATI ENTRAMBI", "nulla": "NESSUN EFFETTO: il difensore resiste"}[x["esito"]],
+					"buono": x["esito"] != "nulla", "regola": "Attacco + dado più alto di difesa + dado; pari: muoiono entrambi"})
 				rete.suono("colpo" if x["esito"] != "nulla" else "dado")
 			"altera":
 				tavolo.lampo(tavolo.pos_nodo(int(e["n"])), Color("#ff2d55") if e["inv"] else VERDE, 1.6)
@@ -1156,6 +1184,58 @@ class _Istogramma extends Control:
 			draw_string(font, Vector2(-nw, 0), nome, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, c.lightened(0.25))
 			draw_set_transform(Vector2.ZERO, 0)
 
+## ricerca o combattimento: le due pedine con il loro valore, i dadi che rotolano e poi la somma e l'esito
+class _Duello extends Control:
+	var d: Dictionary
+	var t0 := 0
+	var font: Font
+	var font_b: Font
+	var tex_a: Texture2D
+	var tex_b: Texture2D
+	var col_a: Color
+	var col_b: Color
+	var vel := 1.0
+	const ROTOLA := 1100
+	func _process(_x: float) -> void:
+		queue_redraw()
+	func _dado(c: Vector2, lato: float, v: int, col: Color) -> void:
+		var r := Rect2(c - Vector2(lato, lato) / 2, Vector2(lato, lato))
+		draw_rect(r, Color(0.95, 0.93, 0.86))
+		draw_rect(r, col, false, 3.0)
+		var pp := {1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]],
+			5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]}
+		for q in pp[v]:
+			draw_circle(c + Vector2(q[0], q[1]) * lato * 0.27, lato * 0.09, Color(0.1, 0.1, 0.15))
+	func _testo(p: Vector2, s: String, sz: int, col: Color, f: Font = null) -> void:
+		var ff := f if f != null else font
+		var w := ff.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+		draw_string(ff, p - Vector2(w / 2, 0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+	func _draw() -> void:
+		var w := size.x
+		var trascorso := float(Time.get_ticks_msec() - t0) * vel
+		var fermo := trascorso > ROTOLA
+		_testo(Vector2(w / 2, 26), str(d["tipo"]), 18, Color("#ffd36b"), font_b)
+		_testo(Vector2(w / 2, 46), str(d["nodo"]), 14, Color(0.75, 0.78, 0.9))
+		for lato in [0, 1]:
+			var x: Array = d["a"] if lato == 0 else d["b"]
+			var cx := w * (0.25 if lato == 0 else 0.75)
+			var col := col_a if lato == 0 else col_b
+			var tex := tex_a if lato == 0 else tex_b
+			var img := 110.0
+			draw_texture_rect(tex, Rect2(cx - img / 2, 58, img, img), false)
+			_testo(Vector2(cx, 188), "%s %d" % [x[2], int(x[3])], 17, col.lightened(0.3), font_b)
+			var v := int(x[4])
+			if not fermo:
+				v = 1 + int(trascorso / 70.0 + lato * 3) % 6
+			var cy := 230.0 + (0.0 if fermo else sin(trascorso / 60.0 + lato) * 6.0)
+			_dado(Vector2(cx, cy), 46.0, v, col)
+			if fermo:
+				_testo(Vector2(cx, 282), "%d + %d = %d" % [int(x[3]), int(x[4]), int(x[3]) + int(x[4])], 20, Color.WHITE, font_b)
+		_testo(Vector2(w / 2, 136), "VS", 30, Color("#ff5c6c"), font_b)
+		if fermo:
+			_testo(Vector2(w / 2, 320), str(d["esito"]), 17, Color("#49e39a") if bool(d["buono"]) else Color("#ff8a8a"), font_b)
+		_testo(Vector2(w / 2, 346), str(d["regola"]), 12, Color(0.7, 0.72, 0.8))
+
 class _Esagono extends Control:
 	var colore := Color.WHITE
 	var pieno := true
@@ -1416,6 +1496,8 @@ func _partita(w: float, h: float) -> void:
 		return
 	_pannello_razze(radice, 0, alto, sx, h - alto - basso, false)
 	_pannello_destro(radice, w - dx, alto, dx, h - alto - basso)
+	if not duelli.is_empty():
+		_scheda_duello(w - dx + 8, alto + 8, dx - 16)
 	_tecnologie(radice, sx + 10, alto + 8, w - sx - dx - 20)
 	_diario(radice, 0, h - basso, w, basso)
 	_guida(sx + 10, h - basso - 226, w - sx - dx - 20)
@@ -1839,6 +1921,33 @@ func _effetto_testo(n: int, alterare: bool, giri: int, r: int, solo_tec := false
 		s += ". " + ", ".join(parti)
 	return s + "."
 
+func _scheda_duello(x: float, y: float, w: float) -> void:
+	var d: Dictionary = duelli[0]
+	var p := _pan(radice, x, y, w, 410, Color(0.03, 0.04, 0.12, 1.0), ORO, 2, 12)
+	var c := _Duello.new()
+	c.d = d
+	c.t0 = duello_t0
+	c.vel = velocita
+	c.font = font_b
+	c.font_b = font_m
+	for lato in [0, 1]:
+		var u: Array = d["a"] if lato == 0 else d["b"]
+		var tex: Texture2D = load("res://assets/img/pedina/%s_%s.webp" % [D.RAZZE[int(u[0])], "squadra" if int(u[1]) == 1 else "agente"])
+		if lato == 0:
+			c.tex_a = tex
+			c.col_a = D.COLORE[int(u[0])]
+		else:
+			c.tex_b = tex
+			c.col_b = D.COLORE[int(u[0])]
+	c.position = Vector2(0, 0)
+	c.size = Vector2(w, 356)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(c)
+	_btn(p, w / 2 - 60, 362, 120, 40, "Avanti", func():
+		duelli.pop_front()
+		duello_t0 = Time.get_ticks_msec()
+		sporco = true, PANNELLO2, 15)
+
 ## variazione dei PV di ogni razza se si alterasse (o ruotasse) il nodo n
 func delta_pv(n: int, alterare: bool, giri: int) -> Dictionary:
 	var prima := R.stato_attuale()
@@ -2248,6 +2357,9 @@ func _prova(tipo: String) -> void:
 				if par.has("replay"):
 					gioc_cfg = R.S["gioc"].duplicate(true)
 					_avvia_replay()
+				if par.has("duello"):
+					_duello({"tipo": "COMBATTIMENTO", "nodo": "4c Guerra Zytal-Buralti III", "a": [5, 1, "Attacco", 3, 5], "b": [0, 0, "Difesa", 2, 4],
+						"esito": "DIFENSORE DISTRUTTO", "buono": true, "regola": "Attacco + dado più alto di difesa + dado; pari: muoiono entrambi"})
 		"tutorial":
 			_avvia_tutorial()
 			if par.has("salta"):
@@ -2280,6 +2392,14 @@ func _prova(tipo: String) -> void:
 	if par.has("foto"):
 		for i in int(par.get("attesa", "40")):
 			await get_tree().process_frame
+		if par.has("duello_ms"):
+			duelli = [{"tipo": "COMBATTIMENTO", "nodo": "4c Guerra Zytal-Buralti III", "a": [5, 1, "Attacco", 3, 5], "b": [0, 0, "Difesa", 2, 4],
+				"esito": "DIFENSORE DISTRUTTO", "buono": true, "regola": "Attacco + dado più alto di difesa + dado; pari: muoiono entrambi"}]
+			velocita = 0.05
+			duello_t0 = Time.get_ticks_msec() - int(int(par["duello_ms"]) / velocita)
+			sporco = true
+			for i in 3:
+				await get_tree().process_frame
 		if par.has("clic"):
 			var c := str(par["clic"]).split(",")
 			_clic_tavolo(int(c[0]), int(c[1]) if c.size() > 1 else -1)

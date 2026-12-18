@@ -678,7 +678,8 @@ func cerca(n: int) -> Dictionary:
 			var a := dado()
 			var b := dado()
 			var ok: bool = mv[0] + a >= nv[1] + b
-			esito["tiri"].append({"cerca": int(m["id"]), "bersaglio": int(nem["id"]), "a": a, "b": b, "va": mv[0] + a, "vb": nv[1] + b, "ok": ok})
+			esito["tiri"].append({"cerca": int(m["id"]), "bersaglio": int(nem["id"]), "a": a, "b": b, "va": mv[0] + a, "vb": nv[1] + b, "ok": ok,
+				"rc": r, "tc": int(m["t"]), "rb": int(nem["r"]), "tb": int(nem["t"]), "xa": int(mv[0]), "xb": int(nv[1])})
 			if ok:
 				nem["scop"] = true
 				esito["trovati"].append(int(nem["id"]))
@@ -715,7 +716,8 @@ func attacca(att: int, dif: int) -> Dictionary:
 	var y := dado()
 	var ta: int = av[2] + x
 	var td: int = dv[3] + y
-	var es := {"att": att, "dif": dif, "x": x, "y": y, "ta": ta, "td": td, "n": int(a["pos"])}
+	var es := {"att": att, "dif": dif, "x": x, "y": y, "ta": ta, "td": td, "n": int(a["pos"]),
+		"ra": int(a["r"]), "ua": int(a["t"]), "rd": int(d["r"]), "ud": int(d["t"]), "va": int(av[2]), "vd": int(dv[3])}
 	var n := int(a["pos"])
 	if ta > td:
 		es["esito"] = "distrutto"
