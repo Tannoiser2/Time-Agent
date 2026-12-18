@@ -60,9 +60,9 @@ func valuta(st: Dictionary, chi := -1) -> float:
 	var rete_tt := float(st.get("tt_rag", 60))
 	var fragilita := 0.0
 	if margine > 0.0:
-		fragilita = spenti * 2.2 + (70.0 - rete_tt) * 0.18
-	elif margine < -2.0:
-		fragilita = -spenti * 0.7 - (70.0 - rete_tt) * 0.05
+		fragilita = spenti * 3.0 + (70.0 - rete_tt) * 0.2 + (6.0 if spenti >= 5 else 0.0)
+	elif margine < -3.0:
+		fragilita = -spenti * 0.3
 	return margine + 0.12 * (mio_rp - rp_medio) + fragilita
 
 func base(chi := -1) -> float:
@@ -167,8 +167,8 @@ func _valore_nodo(h: int, crediti: int) -> Array:
 	# chi è in testa va a prendere posizione sulle uscite del Viaggio nel Tempo
 	if h < Regole.INV and _uscita_tt(h) and int(R.S["turno"]) >= 3:
 		var m := valuta(R.stato_attuale())
-		if m > 1.0:
-			v = [float(v[0]) + 1.2 + minf(m, 8.0) * 0.15, v[1]]
+		if m > 0.5:
+			v = [float(v[0]) + 1.6 + minf(m, 8.0) * 0.2, v[1]]
 	return v
 
 func _valore_nodo_base(h: int, crediti: int) -> Array:

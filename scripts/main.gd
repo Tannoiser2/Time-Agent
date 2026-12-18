@@ -579,6 +579,10 @@ func _inizia_schermo_partita() -> void:
 	_aggiorna_vista()
 	tavolo.aggiorna(vista)
 	tavolo.vista("normale")
+	var vs := get_viewport_rect().size
+	if vs.y > vs.x:
+		tavolo.dist = 42.0
+		tavolo.aggiorna_camera()
 	_auto_mantieni()
 	_tutorial_fase()
 	sporco = true
@@ -1126,7 +1130,8 @@ func _partita(w: float, h: float) -> void:
 	var top := _pan(radice, 0, 0, w, alto, Color(0.03, 0.04, 0.12, 0.94), CIANO.darkened(0.4), 0, 0)
 	_lab(top, 14, 12, 260, "TIME AGENT", 26, CIANO2, font_t)
 	var fase_testo := _testo_fase()
-	_lab(top, 260, 15, w - 260 - 470, fase_testo, 19, ORO, font_m)
+	if not verticale:
+		_lab(top, 260, 15, w - 260 - 470, fase_testo, 19, ORO, font_m)
 	var bx := w - 456.0
 	for b in [["Vista", func():
 			var cicli := ["normale", "alto", "presente"]
@@ -1146,10 +1151,10 @@ func _partita(w: float, h: float) -> void:
 		_btn(rp, 360, 10, 144, 44, "Esci", _chiudi_replay, BTN_FINE, 18)
 		return
 	if verticale:
-		_pannello_razze(radice, 0, alto, w, 170, true)
-		_pannello_destro(radice, 0, h - 430, w, 430)
-		_tecnologie(radice, 8, alto + 176, w - 16)
-		_diario(radice, 0, h - 430 - basso, w, basso)
+		_pannello_razze(radice, 0, alto, w, 250, true)
+		_pannello_destro(radice, 0, h - 470, w, 470)
+		_tecnologie(radice, 8, alto + 256, w - 16)
+		_diario(radice, 0, h - 470 - basso, w, basso)
 		return
 	_pannello_razze(radice, 0, alto, sx, h - alto - basso, false)
 	_pannello_destro(radice, w - dx, alto, dx, h - alto - basso)
@@ -1197,12 +1202,14 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 	var n := ordine.size()
 	var att := R.razza_attiva()
 	var deci := int(R.chi_decide()[0])
-	var rh := (h - 12) / n if not orizzontale else h - 12
-	var cw := w - 12 if not orizzontale else (w - 12) / n
+	var colonne := 3 if orizzontale else 1
+	var file := int(ceil(float(n) / colonne))
+	var rh := (h - 12) / file
+	var cw := (w - 12) / colonne
 	for i in n:
 		var r: int = ordine[i]
-		var bx := 6.0 if not orizzontale else 6 + i * cw
-		var by := 6.0 + i * rh if not orizzontale else 6.0
+		var bx := 6.0 + (i % colonne) * cw
+		var by := 6.0 + (i / colonne) * rh
 		var bordo: Color = D.COLORE[r] if r == deci else (D.COLORE[r].darkened(0.5) if r == att else Color("#252b4a"))
 		var c := _pan(p, bx, by, cw - 4, rh - 6, Color(0.04, 0.05, 0.14, 0.95), bordo, 3 if r == deci else 1, 8)
 		var lato := minf(rh - 16, 84.0)
