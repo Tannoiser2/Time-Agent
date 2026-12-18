@@ -82,7 +82,7 @@ Quando tutti hanno giocato comincia un nuovo turno. Ma se il Viaggio nel Tempo s
 [b]Entrate.[/b] I crediti non si guadagnano né si perdono quando gli RP cambiano durante un turno: le variazioni contano solo per le entrate future."""],
 	["4. Il quartier generale", """Nell'ordine di gioco, ogni razza fa tre cose (la versione digitale le mostra tutte insieme nel pannello a destra):
 
-[b]Mantenere o richiamare.[/b] Per ogni agente o squadra nel passato bisogna scegliere: lo si [b]richiama[/b] nel presente, oppure lo si [b]mantiene[/b] nel passato usando una macchina del tempo. Serve una macchina per ogni operativo mantenuto, anche se sono nella stessa tessera. Mantenere non costa crediti. Si può richiamare un operativo da qualunque punto del passato, comprese le invenzioni originali. Nella versione digitale gli operativi vengono mantenuti finché ci sono macchine libere: tocca «Mantenuto» per richiamarli.
+[b]Mantenere o richiamare.[/b] Per ogni agente o squadra nel passato bisogna scegliere: lo si [b]richiama[/b] nel presente, oppure lo si [b]mantiene[/b] nel passato usando una macchina del tempo. Serve una macchina per ogni operativo mantenuto, anche se sono nella stessa tessera. Mantenere non costa crediti. Si può richiamare un operativo da qualunque punto del passato, comprese le invenzioni originali. Nella versione digitale gli operativi vengono mantenuti finché ci sono macchine libere: tocca «Richiama agente» o «Richiama squadra» per farli tornare nel presente, «Mantieni» per tenerli di nuovo nel passato.
 
 [b]Acquisti.[/b] Si possono comprare macchine del tempo (25 crediti), agenti (3) e squadre (5). Non c'è costo di mantenimento e non si possono rivendere.
 

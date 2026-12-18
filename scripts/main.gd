@@ -1715,8 +1715,8 @@ func _pannello_qg(p: Control, yy: float, cw: float, r: int) -> float:
 			var u: Dictionary = nel[i]
 			var id := int(u["id"])
 			var mant := bool(u["mant"])
-			_lab(p, 14, yy + 8, cw - 150, ("Agente" if int(u["t"]) == 0 else "Squadra") + " in " + _breve_nodo(int(u["pos"])), 16, TESTO)
-			_btn(p, cw - 126, yy, 140, 36, "Mantenuto" if mant else "Richiamato", func(): _manda({"a": "mantieni", "u": id, "si": not mant}), BTN_AZIONE if mant else Color("#5a2340"), 15, mant or R.tm_libere(r) > 0)
+			_lab(p, 14, yy + 8, cw - 150, ("Agente" if int(u["t"]) == 0 else "Squadra") + " in " + _breve_nodo(int(u["pos"])) + ("" if mant else " (torna)"), 16, TESTO if mant else GRIGIO)
+			_btn(p, cw - 126, yy, 140, 36, ("Richiama " + ("agente" if int(u["t"]) == 0 else "squadra")) if mant else "Mantieni", func(): _manda({"a": "mantieni", "u": id, "si": not mant}), BTN_AZIONE if mant else Color("#5a2340"), 15, mant or R.tm_libere(r) > 0)
 			yy += 40
 		if nel.size() > max_righe:
 			_lab(p, 14, yy, cw, "e altri %d (toccali sul tavolo)" % (nel.size() - max_righe), 15, GRIGIO)
