@@ -62,7 +62,8 @@ var tut_passo := 0          # passo corrente del tutorial guidato
 var tut_coda := []          # spiegazioni in attesa (la partita si ferma finché non si preme Continua)
 var tut_cons := ""          # consiglio mostrato nella guida
 var tut_nascosta := false
-var pv_vis := {}            # punti vittoria mostrati dall'istogramma (animazione)
+var pv_vis := {}
+var lab_replay: Label            # punti vittoria mostrati dall'istogramma (animazione)
 var pagina_regole := 0
 var capitolo := 0
 var passa_a := -1
@@ -761,7 +762,9 @@ func _passo_replay(d: float) -> void:
 			replay["t"] = float(replay["t"]) - 0.22
 	if int(replay["i"]) >= replay["azioni"].size():
 		replay["fine_t"] = float(replay.get("fine_t", 0.0)) + d
-	sporco = true
+	# solo il contatore: ridisegnare tutta l'interfaccia a ogni fotogramma rendeva il pulsante Esci impossibile da premere
+	if lab_replay != null and is_instance_valid(lab_replay):
+		lab_replay.text = "Replay: azione %d di %d" % [int(replay["i"]), replay["azioni"].size()]
 
 func _chiudi_replay() -> void:
 	if replay.is_empty():
@@ -1386,9 +1389,11 @@ func _partita(w: float, h: float) -> void:
 	_lab(top, 14, 12, 260, "TIME AGENT", 26, CIANO2, font_t)
 	var fase_testo := _testo_fase()
 	if not verticale:
-		_lab(top, 260, 15, w - 260 - 470, fase_testo, 19, ORO, font_m)
-	var bx := w - 456.0
-	for b in [["Vista 3D" if tavolo.modo_2d else "Vista 2D", func():
+		_lab(top, 260, 15, w - 260 - 582, fase_testo, 19, ORO, font_m)
+	var bx := w - 568.0
+	for b in [["Eventi fermi" if not tavolo.gettoni_fermi else "Eventi in moto", func():
+			tavolo.gettoni_fermi = not tavolo.gettoni_fermi
+			sporco = true], ["Vista 3D" if tavolo.modo_2d else "Vista 2D", func():
 			tavolo.vista("normale" if tavolo.modo_2d else "2d")
 			sporco = true], ["Regole", func():
 			overlay = "regole"
@@ -1399,7 +1404,7 @@ func _partita(w: float, h: float) -> void:
 		bx += 112
 	if not replay.is_empty():
 		var rp := _pan(radice, (w - 520) / 2, alto + 10, 520, 64, PANNELLO, ORO, 2, 10)
-		_lab(rp, 16, 18, 300, "Replay: azione %d di %d" % [int(replay["i"]), replay["azioni"].size()], 19, ORO, font_m)
+		lab_replay = _lab(rp, 16, 18, 300, "Replay: azione %d di %d" % [int(replay["i"]), replay["azioni"].size()], 19, ORO, font_m)
 		_btn(rp, 360, 10, 144, 44, "Esci", _chiudi_replay, BTN_FINE, 18)
 		return
 	if verticale:

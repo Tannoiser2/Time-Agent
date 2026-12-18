@@ -47,13 +47,33 @@ static func dir_lato(d: int) -> Vector3:
 	var a := deg_to_rad(d * 60.0)
 	return Vector3(-sin(a), 0, cos(a))
 
+## l'invenzione occupa una casella della griglia appena fuori dal cono, attaccata alle tessere:
+## la casella confinante con più porte d'ingresso (a pari merito, la più vicina a tutte le porte)
+var _pos_inv := {}
 func pos_invenzione(t: int) -> Vector3:
-	var s := Vector3.ZERO
+	if _pos_inv.has(t):
+		return _pos_inv[t]
 	var ps: Array = T.PORTE_INVENZIONI[str(t)]
+	var conti := {}
+	var celle := {}
 	for p in ps:
-		s += centro(int(p[0]))
-	s /= ps.size()
-	return s + Vector3(0, 0.35, -2.9)
+		var c := centro(int(p[0])) + dir_lato(int(p[1])) * 1.7320508
+		var k := "%d_%d" % [roundi(c.x * 10), roundi(c.z * 10)]
+		conti[k] = int(conti.get(k, 0)) + 1
+		celle[k] = c
+	var meglio := ""
+	var best := -1.0
+	for k in conti:
+		var dist := 0.0
+		for p in ps:
+			dist += (celle[k] as Vector3).distance_to(centro(int(p[0])) + dir_lato(int(p[1])) * 0.86)
+		var punteggio := float(conti[k]) * 100.0 - dist
+		if punteggio > best:
+			best = punteggio
+			meglio = k
+	var v: Vector3 = celle[meglio]
+	_pos_inv[t] = Vector3(v.x, 0.35, v.z)
+	return _pos_inv[t]
 
 func pos_indicatore(i: int) -> Vector3:
 	var ps: Array = T.INDICATORI[i][2]
@@ -322,12 +342,28 @@ func _invenzione(t: int) -> void:
 	anello.visible = false
 	anello.name = "inversione"
 	n.add_child(anello)
-	var et := _scritta(D.TEC_BREVE[t] + "\n%d" % D.INV_COSTO[t], n.position + Vector3(0, 0.05, -0.85), 26, D.TEC_COLORE[t].lightened(0.3))
+	var et := _scritta(D.TEC_BREVE[t] + "\n%d" % D.INV_COSTO[t], n.position + Vector3(0, -0.3, -1.25), 26, D.TEC_COLORE[t].lightened(0.3))
 	sfere_inv.append(n)
 	for p in T.PORTE_INVENZIONI[str(t)]:
-		var a := n.position
-		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, ALTEZZA / 2 + 0.17, 0)
-		_tubi.append([_tubo(a, b, D.TEC_COLORE[t], 0.035), t, int(p[0]), int(p[1]), D.TEC_COLORE[t], -1.0])
+		# percorso come sulla mappa originale: esce perpendicolare da un lato della casella
+		# dell'invenzione, corre fuori dalle tessere ed entra perpendicolare nel lato della porta
+		var y := ALTEZZA / 2 + 0.17
+		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, y, 0)
+		var c0 := Vector3(n.position.x, y, n.position.z)
+		var punti := []
+		var fuori := b + dir_lato(int(p[1])) * 0.32
+		if Vector3(fuori.x - c0.x, 0, fuori.z - c0.z).length() < 0.95:
+			# porta sul lato in comune con la casella dell'invenzione: un tratto diritto
+			punti = [c0 + (b - c0).normalized() * 0.45, b]
+		else:
+			var ang := atan2(-(fuori.x - c0.x), fuori.z - c0.z)
+			var lato := posmod(roundi(rad_to_deg(ang) / 60.0), 6)
+			var u := dir_lato(lato)
+			var a0 := c0 + u * 0.45
+			var a1 := c0 + u * 1.12
+			punti = [a0, a1, fuori, b]
+		for i in punti.size() - 1:
+			_tubi.append([_tubo(punti[i], punti[i + 1], D.TEC_COLORE[t], 0.035), t, int(p[0]), int(p[1]), D.TEC_COLORE[t], -1.0])
 
 func _pilone(i: int) -> void:
 	var t: int = T.INDICATORI[i][0]
@@ -511,7 +547,8 @@ func _stato_macchina(n: Node3D, t: int, stato: int) -> void:
 ## sopra il centro della tessera, appesa a un filo luminoso; il bordo prende il colore di chi la controlla
 var _contorni := {}
 var shader_gettone: Shader
-var gettoni := {}   # esagono -> nodo del gettone
+var gettoni := {}
+var gettoni_fermi := false   # pulsante «Eventi fermi»: i gettoni smettono di girare   # esagono -> nodo del gettone
 const SPESSORE_GETTONE := 0.07
 const QUOTA_GETTONE := 1.75
 func _gettone(k: String, h: int) -> Node3D:
@@ -650,7 +687,7 @@ void fragment() {
 ## e grigia e il gettone gira al contrario.
 func _aggiorna_gettoni() -> void:
 	for h in gettoni.keys():
-		var g: Node3D = gettoni[h]
+		var g = gettoni[h]
 		if not is_instance_valid(g) or g.is_queued_for_deletion():
 			gettoni.erase(h)
 			continue
@@ -672,9 +709,13 @@ func _aggiorna_gettoni() -> void:
 
 func _process(delta: float) -> void:
 	for h in gettoni:
-		var g: Node3D = gettoni[h]
+		var g = gettoni[h]
 		if is_instance_valid(g):
 			var p: Node3D = g.get_node("perno")
+			if gettoni_fermi:
+				# fermi e girati verso il presente, così si leggono
+				p.rotation.y = lerp_angle(p.rotation.y, 0.0, minf(1.0, delta * 4.0))
+				continue
 			# un evento invertito gira al contrario
 			p.rotation.y += delta * (-0.6 if int(g.get_meta("stato", 0)) == 1 else 0.6)
 			p.position.y = QUOTA_GETTONE + sin(Time.get_ticks_msec() / 900.0 + float(g.get_meta("fase"))) * 0.04
