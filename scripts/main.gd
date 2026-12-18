@@ -1136,6 +1136,41 @@ func _img(padre: Control, x: float, y: float, w: float, h: float, percorso: Stri
 	padre.add_child(tr)
 	return tr
 
+## foto di famiglia che sbiadisce (temi): colori che virano al seppia e figura che si dissolve
+## dall'alto, tanto più quanto meno PV ha la razza; durante una scelta segue l'anteprima dei PV
+var _shader_foto: Shader
+func _foto(tr: TextureRect, r: int) -> void:
+	if _shader_foto == null:
+		_shader_foto = Shader.new()
+		_shader_foto.code = """shader_type canvas_item;
+uniform float vivo = 1.0;
+float h1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float n2(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void fragment() {
+	vec4 c = texture(TEXTURE, UV);
+	float s = clamp(vivo, 0.0, 1.0);
+	float g = dot(c.rgb, vec3(0.3, 0.59, 0.11));
+	vec3 seppia = vec3(g * 1.05 + 0.06, g * 0.9 + 0.04, g * 0.7);
+	vec3 col = mix(seppia, c.rgb, smoothstep(0.55, 1.0, s));
+	float d = n2(UV * vec2(7.0, 10.0) + vec2(0.0, TIME * 0.12)) * 0.5 + UV.y * 0.5;
+	float soglia = 1.0 - s;
+	float a = smoothstep(soglia - 0.04, soglia + 0.04, d);
+	float bordo = (1.0 - smoothstep(0.0, 0.05, abs(d - soglia))) * step(0.02, soglia) * step(soglia, 0.98);
+	vec3 carta = vec3(0.62, 0.56, 0.46);
+	col = mix(carta, col, a) + vec3(1.0, 0.85, 0.5) * bordo * 0.6;
+	COLOR = vec4(col, c.a);
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = _shader_foto
+	var pv := float(R.pv(r))
+	var ant := _anteprima_pv()
+	pv += float(ant.get(r, 0))
+	m.set_shader_parameter("vivo", pv / Tema.FOTO_PIENA)
+	tr.material = m
+
 ## esagono disegnato (per i pulsanti delle tecnologie e le decorazioni), niente simboli dei font
 ## istogramma dei punti vittoria: una colonna sottile per razza, un segmento per punto,
 ## che sale e scende animata; in anteprima mostra in verde i punti che si guadagnerebbero e in rosso quelli persi
@@ -1745,7 +1780,9 @@ func _pannello_razze(padre: Control, x: float, y: float, w: float, h: float, ori
 		var stretta_f := cw < 300
 		_rtl(fascia, cw * (0.3 if stretta_f else 0.36), 4 if stretta_f else 3, cw * (0.7 if stretta_f else 0.64) - 14, 26, "[right]%s[color=#ffd36b]%s [b]%d[/b][/color]  [color=#7fe0ff]RP [b]%d[/b][/color][/right]" % [pv_txt, "Cr" if stretta_f else "Crediti", int(R.S["cr"][r]), R.rp(r)], 15 if stretta_f else 18)
 		var lato := minf(ch - 36, 62.0)
-		_img(c, 6, 33, lato * 0.8, ch - 37, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
+		var ritr := _img(c, 6, 33, lato * 0.8, ch - 37, "res://assets/img/ritratto_%s.webp" % D.RAZZE[r])
+		if Tema.FOTO:
+			_foto(ritr, r)
 		var tx := lato * 0.8 + 14
 		var tw := cw - tx - 12
 		var nel_p := 0
@@ -2340,7 +2377,9 @@ func _overlay(w: float, h: float) -> void:
 			var velo := _pan(radice, 0, 0, w, h, Color(0, 0, 0.02, 0.75), Color(0, 0, 0, 0), 0, 0)
 			var cw := minf(w - 40, (h - 120) * 1.5)
 			var ch := cw / 1.5
-			_img(radice, (w - cw) / 2, (h - ch) / 2 - 30, cw, ch, "res://assets/img/carta_%s.webp" % D.RAZZE[r], false)
+			var carta := _img(radice, (w - cw) / 2, (h - ch) / 2 - 30, cw, ch, "res://assets/img/carta_%s.webp" % D.RAZZE[r], false)
+			if Tema.FOTO and R != null:
+				_foto(carta, r)
 			_btn(radice, (w - 240) / 2, (h + ch) / 2 - 10, 240, 52, "Chiudi", func():
 				overlay = ""
 				sporco = true, PANNELLO2, 20)
