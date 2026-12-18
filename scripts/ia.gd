@@ -53,20 +53,32 @@ func valuta(st: Dictionary, chi := -1) -> float:
 	var margine := mio - altri
 	if not bool(st.get("t3", true)):
 		# la partita finirebbe subito
-		return (80.0 if margine > 0 else -80.0) + margine
+		return (80.0 if margine > 0 else (35.0 if margine == 0 else -80.0)) + margine
 	var rp_medio := rp_altri / maxf(1.0, n_altri)
 	# chi è in testa vuole un Viaggio nel Tempo fragile (pochi indicatori raggiunti), chi insegue robusto
 	var spenti := 7 - int(st.get("tt_acc", 7))
 	var rete_tt := float(st.get("tt_rag", 60))
 	var fragilita := 0.0
-	if margine > 0.0:
-		fragilita = spenti * 3.0 + (70.0 - rete_tt) * 0.2 + (6.0 if spenti >= 5 else 0.0)
+	var pressione := 1.0 + float(R.S["turno"]) / 15.0
+	if margine >= 0.0:
+		fragilita = pressione * spenti * 3.0 + (70.0 - rete_tt) * 0.2 + (6.0 if spenti >= 5 else 0.0)
 	elif margine < -3.0:
 		fragilita = -spenti * 0.3
 	return margine + 0.12 * (mio_rp - rp_medio) + fragilita
 
+var _st0 := {}
+var _basi := {}
+func stato0() -> Dictionary:
+	if _st0.is_empty():
+		_st0 = R.stato_attuale()
+	return _st0
+
 func base(chi := -1) -> float:
-	return valuta(R.stato_attuale(), chi)
+	if chi < 0:
+		chi = r
+	if not _basi.has(chi):
+		_basi[chi] = valuta(stato0(), chi)
+	return _basi[chi]
 
 ## effetto di alterare il nodo n (evento/invenzione) e/o ruotarlo di g giri, per la razza chi
 func delta_azione(n: int, alterare: bool, giri: int, chi := -1) -> float:
@@ -136,11 +148,16 @@ func _eventi_ignoti(sub: String) -> Array:
 	return l
 
 ## valore di un evento invertito/ripristinato per la razza (senza conoscere dove sia)
+var _val_ev := {}
 func valore_evento(k: String) -> float:
-	var st := R.stato_attuale()
-	var b := valuta(st)
+	if _val_ev.has(k):
+		return _val_ev[k]
+	var st := stato0().duplicate()
+	var b := base()
 	st[k] = not bool(st[k])
-	return valuta(st) - b
+	var v := valuta(st) - b
+	_val_ev[k] = v
+	return v
 
 ## valore atteso di andare nel nodo h: [guadagno in PV, costo di modifica stimato]
 var _cache_nodi := {}
@@ -166,10 +183,25 @@ func _valore_nodo(h: int, crediti: int) -> Array:
 	var v := _valore_nodo_base(h, crediti)
 	# chi è in testa va a prendere posizione sulle uscite del Viaggio nel Tempo
 	if h < Regole.INV and _uscita_tt(h) and int(R.S["turno"]) >= 3:
-		var m := valuta(R.stato_attuale())
-		if m > 0.5:
-			v = [float(v[0]) + 1.6 + minf(m, 8.0) * 0.2, v[1]]
+		var m := base()
+		if m >= 0.0:
+			var extra := 1.6 + minf(m, 8.0) * 0.2
+			# quando restano pochi indicatori accesi, si punta proprio alle loro tessere d'uscita
+			if int(stato0().get("tt_acc", 7)) <= 2 and _porta_accesa(h):
+				extra += 5.0 if not R.scoperta(h) else 3.5
+			v = [float(v[0]) + extra, v[1]]
 	return v
+
+var _porte_accese := {}
+func _porta_accesa(h: int) -> bool:
+	if _porte_accese.is_empty():
+		var acc := R.indicatori_accesi(true)
+		_porte_accese["_"] = true
+		for i in acc.size():
+			if acc[i] and int(T.INDICATORI[i][0]) == Regole.TT:
+				for p in T.INDICATORI[i][2]:
+					_porte_accese[int(p[0])] = true
+	return _porte_accese.has(h)
 
 func _valore_nodo_base(h: int, crediti: int) -> Array:
 	if h >= Regole.INV:
@@ -205,6 +237,10 @@ func decidi() -> Dictionary:
 	var cd := R.chi_decide()
 	r = int(cd[0])
 	_cache_nodi.clear()
+	_st0 = {}
+	_basi = {}
+	_val_ev = {}
+	_porte_accese = {}
 	if r < 0:
 		return {}
 	var cosa: String = cd[1]
@@ -226,8 +262,7 @@ func decidi() -> Dictionary:
 
 func _scegli_posto() -> Dictionary:
 	var liberi: Array = R.S["posti_liberi"]
-	var st := R.stato_attuale()
-	var margine := valuta(st)
+	var margine := base()
 	var primo := margine > 6.0 or (margine > 0.0 and int(R.S["turno"]) > 8)
 	return {"a": "posto", "r": r, "p": liberi.min() if primo else liberi.max()}
 

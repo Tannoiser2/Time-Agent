@@ -44,6 +44,13 @@ func _init() -> void:
 			if int(u["pos"]) != -1: nel_passato += 1
 		print("scoperte ", su, "/95  indicatori TT ", R.stato_attuale().get("tt_acc"), "  operativi nel passato ", nel_passato, " su ", R.S["unita"].size(), " crediti ", R.S["cr"])
 		print("azioni: ", conta)
+		var acc := R.indicatori_accesi(true)
+		for i in acc.size():
+			if acc[i]:
+				var ind: Array = DatiTessere.INDICATORI[i]
+				for pp in ind[2]:
+					var h := int(pp[0])
+					print("  acceso ind %d tec %d zona %d: esagono %d (%s) su=%s porta=%d raggio=%d unita=%d" % [i, ind[0], ind[1], h, DatiTessere.ESAGONI[h]["sub"], R.scoperta(h), int(pp[1]), R.raggio(h, int(pp[1])), R.unita_in(h).size()])
 		var pvs := []
 		for r in R.S["razze"]:
 			pvs.append("%s %d" % [Dati.SIGLA[r], R.pv(r)])
