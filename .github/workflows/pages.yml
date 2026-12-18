@@ -37,11 +37,16 @@ jobs:
           unzip -q -j Godot_v${V}_export_templates.tpz templates/web_nothreads_release.zip -d $T
           cp $T/web_nothreads_release.zip $T/web_nothreads_debug.zip
 
+      - name: Applica il tema (solo nelle versioni a tema, che hanno tema/tema.json)
+        if: ${{ hashFiles('tema/tema.json') != '' }}
+        run: python3 tools/applica_tema.py
+
       - name: Esporta il gioco web
         run: tools/costruisci_web.sh ./godot
 
+      # nei repository privati il pacchetto serve alla ludoteca su Cloudflare (non c'è GitHub Pages)
       - uses: actions/upload-pages-artifact@v3
-        if: ${{ !github.event.repository.private }}
+        if: ${{ !github.event.repository.private || hashFiles('tema/tema.json') != '' }}
         with:
           path: build/web
 
