@@ -94,8 +94,8 @@ func mat(col: Color, emissione := 0.0, metallo := 0.2, rugosita := 0.5, alfa := 
 	mat_cache[k] = m
 	return m
 
-func mat_flusso(col: Color, forza := 1.0, vivo := 1.0, anima := 1.0) -> ShaderMaterial:
-	var k := "fl_%s_%s_%s_%s" % [col.to_html(), forza, vivo, anima]
+func mat_flusso(col: Color, forza := 1.0, vivo := 1.0, anima := 1.0, verso := 1.0) -> ShaderMaterial:
+	var k := "fl_%s_%s_%s_%s_%s" % [col.to_html(), forza, vivo, anima, verso]
 	if mat_cache.has(k):
 		return mat_cache[k]
 	var m := ShaderMaterial.new()
@@ -104,6 +104,7 @@ func mat_flusso(col: Color, forza := 1.0, vivo := 1.0, anima := 1.0) -> ShaderMa
 	m.set_shader_parameter("forza", forza)
 	m.set_shader_parameter("vivo", vivo)
 	m.set_shader_parameter("anima", anima)
+	m.set_shader_parameter("verso", verso)
 	mat_cache[k] = m
 	return m
 
@@ -130,11 +131,17 @@ uniform vec4 colore : source_color;
 uniform float forza = 1.0;
 uniform float vivo = 1.0;
 uniform float anima = 1.0;
-varying float mondo;
-void vertex() { mondo = (MODEL_MATRIX * vec4(VERTEX, 1.0)).z; }
+uniform float verso = 1.0;
+varying float lungo;
+void vertex() {
+	// posizione lungo l'asse della linea (asse z locale), misurata nel mondo: gli impulsi
+	// restano perpendicolari alla linea qualunque sia la sua rotazione
+	vec3 asse = normalize((MODEL_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
+	lungo = dot((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, asse) * verso;
+}
 void fragment() {
-	// gli impulsi scorrono verso +z, cioè dal passato al presente
-	float p = mix(1.0, 0.5 + 0.5 * sin(mondo * 9.0 - TIME * 3.4), anima);
+	// verso = +1: l'impulso corre lungo +z locale; sempre dal passato verso il presente
+	float p = mix(1.0, 0.5 + 0.5 * sin(lungo * 9.0 - TIME * 3.4), anima);
 	vec3 spento = vec3(dot(colore.rgb, vec3(0.3, 0.59, 0.11))) * vec3(0.55, 0.58, 0.75);
 	ALBEDO = mix(spento, colore.rgb, vivo) * p * forza * 1.35;
 }
@@ -315,7 +322,7 @@ func _invenzione(t: int) -> void:
 	for p in T.PORTE_INVENZIONI[str(t)]:
 		var a := n.position
 		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, ALTEZZA / 2 + 0.17, 0)
-		_tubi.append([_tubo(a, b, D.TEC_COLORE[t], 0.035), t, int(p[0]), int(p[1]), D.TEC_COLORE[t]])
+		_tubi.append([_tubo(a, b, D.TEC_COLORE[t], 0.035), t, int(p[0]), int(p[1]), D.TEC_COLORE[t], -1.0])
 
 func _pilone(i: int) -> void:
 	var t: int = T.INDICATORI[i][0]
@@ -336,7 +343,7 @@ func _pilone(i: int) -> void:
 	_scritta(D.TEC_BREVE[t], n.position + Vector3(0, 0.02, 0.55), 22, D.TEC_COLORE[t])
 	for p in T.INDICATORI[i][2]:
 		var b := centro(int(p[0])) + dir_lato(int(p[1])) * 0.86 + Vector3(0, ALTEZZA / 2 + 0.17, 0)
-		_tubi.append([_tubo(n.position + Vector3(0, 0.1, 0), b, D.TEC_COLORE[t], 0.03), t, int(p[0]), int(p[1]), D.TEC_COLORE[t]])
+		_tubi.append([_tubo(n.position + Vector3(0, 0.1, 0), b, D.TEC_COLORE[t], 0.03), t, int(p[0]), int(p[1]), D.TEC_COLORE[t], 1.0])
 
 func _tubo(a: Vector3, b: Vector3, col: Color, r := 0.03) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -384,7 +391,7 @@ func aggiorna(razza_vista := -1) -> void:
 			_percorsi(t, reti[t])
 	for tb in _tubi:
 		var vivo := _effettivi.has("%d_%d_%d" % [tb[1], tb[2], tb[3]])
-		tb[0].material_override = mat_flusso(tb[4], 1.15 if vivo else 0.22, 1.0 if vivo else 0.0, 1.0 if vivo else 0.0)
+		tb[0].material_override = mat_flusso(tb[4], 1.15 if vivo else 0.22, 1.0 if vivo else 0.0, 1.0 if vivo else 0.0, float(tb[5]))
 	for h in T.ESAGONI.size():
 		var st: Dictionary = R.S["tess"][h]
 		var noto := razza_vista >= 0 and R.conosce(razza_vista, h) and not bool(st["su"])
@@ -479,13 +486,41 @@ func _percorsi(t: int, rete: Dictionary) -> void:
 			if not visti.has(n):
 				visti[n] = true
 				coda.append(n)
+	# distanza dalle invenzioni lungo il percorso: il flusso va dal più vicino al più lontano
+	var dist := {}
+	var fila := []
+	for h in visti:
+		if capolinea.has(h) and not indicatori.has(h):
+			dist[h] = 0
+			fila.append(h)
+	if fila.is_empty():
+		for h in visti:
+			if capolinea.has(h):
+				dist[h] = 0
+				fila.append(h)
+	var i := 0
+	while i < fila.size():
+		var h: int = fila[i]
+		i += 1
+		for n in adj[h]:
+			if visti.has(n) and not dist.has(n):
+				dist[n] = int(dist[h]) + 1
+				fila.append(n)
 	for h in visti:
 		for n in adj[h]:
 			if visti.has(n):
-				_effettivi["%d_%d_%d" % [t, h, adj[h][n]]] = true
+				# +1: verso il bordo (esce dalla tessera), -1: verso il centro (entra)
+				_effettivi["%d_%d_%d" % [t, h, adj[h][n]]] = 1 if int(dist.get(n, 0)) >= int(dist.get(h, 0)) else -1
 	for p in porte:
 		if visti.has(int(p[0])):
-			_effettivi["%d_%d_%d" % [t, int(p[0]), int(p[1])]] = true
+			_effettivi["%d_%d_%d" % [t, int(p[0]), int(p[1])]] = 1 if indicatori.has(int(p[0])) and not _ingresso(t, int(p[0]), int(p[1])) else -1
+
+## il lato h,d è una porta da cui entra un'invenzione originale?
+func _ingresso(t: int, h: int, d: int) -> bool:
+	for p in T.PORTE_INVENZIONI[str(t)]:
+		if int(p[0]) == h and int(p[1]) == d:
+			return true
+	return false
 
 ## per ogni lato (della tessera, non del tabellone) e tecnologia: 0 spento, 1 vivo, 2 vivo e collegato al presente.
 ## Un flusso è vivo se fa parte della rete che parte da un'invenzione attiva e si unisce davvero
@@ -508,7 +543,8 @@ func _luce_tessera(h: int, reti: Array, coll: Array) -> Array:
 				if not unito and n >= 0:
 					unito = R._lato_ha(n, (D_ + 3) % 6, t, true)
 				if unito:
-					v = 2 if _effettivi.has("%d_%d_%d" % [t, h, D_]) else 1
+					var k := "%d_%d_%d" % [t, h, D_]
+					v = (2 if int(_effettivi[k]) > 0 else 3) if _effettivi.has(k) else 1
 			riga.append(v)
 		out.append(riga)
 	return out
@@ -641,10 +677,12 @@ func _raggio(g: Node3D, d: int, m: int, luce: Array = []) -> void:
 		mi.position = dir * (r0 + lung / 2) + lato * float(s[0]) + Vector3(0, ALTEZZA / 2 + 0.015, 0)
 		mi.rotation.y = atan2(dir.x, dir.z)
 		var lv := 2 if luce.is_empty() else int(luce[int(s[2])])
+		var verso := -1.0 if lv == 3 else 1.0
+		lv = mini(lv, 2)
 		# sul percorso collegato i flussi si sollevano e pulsano dal passato al presente;
 		# uniti a un'invenzione ma senza arrivare al presente restano fermi; gli altri bassi e grigi
 		mi.position.y = ALTEZZA / 2 + (0.17 if lv > 0 else 0.05)
-		mi.material_override = mat_flusso(s[1], float(LUCE_FLUSSO[lv]), 1.0 if lv > 0 else 0.0, 1.0 if lv == 2 else 0.0)
+		mi.material_override = mat_flusso(s[1], float(LUCE_FLUSSO[lv]), 1.0 if lv > 0 else 0.0, 1.0 if lv == 2 else 0.0, verso)
 		g.add_child(mi)
 
 # ------------------------------------------------------------------ pedine
