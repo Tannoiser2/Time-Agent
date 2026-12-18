@@ -94,14 +94,15 @@ func mat(col: Color, emissione := 0.0, metallo := 0.2, rugosita := 0.5, alfa := 
 	mat_cache[k] = m
 	return m
 
-func mat_flusso(col: Color, forza := 1.0) -> ShaderMaterial:
-	var k := "fl_%s_%s" % [col.to_html(), forza]
+func mat_flusso(col: Color, forza := 1.0, vivo := 1.0) -> ShaderMaterial:
+	var k := "fl_%s_%s_%s" % [col.to_html(), forza, vivo]
 	if mat_cache.has(k):
 		return mat_cache[k]
 	var m := ShaderMaterial.new()
 	m.shader = shader_flusso
 	m.set_shader_parameter("colore", col)
 	m.set_shader_parameter("forza", forza)
+	m.set_shader_parameter("vivo", vivo)
 	mat_cache[k] = m
 	return m
 
@@ -125,11 +126,13 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform vec4 colore : source_color;
 uniform float forza = 1.0;
+uniform float vivo = 1.0;
 varying float lungo;
 void vertex() { lungo = VERTEX.z; }
 void fragment() {
-	float p = 0.62 + 0.38 * sin(lungo * 14.0 - TIME * 3.2);
-	ALBEDO = colore.rgb * p * forza * 1.35;
+	float p = mix(1.0, 0.55 + 0.45 * sin(lungo * 14.0 - TIME * 3.2), vivo);
+	vec3 spento = vec3(dot(colore.rgb, vec3(0.3, 0.59, 0.11))) * vec3(0.55, 0.58, 0.75);
+	ALBEDO = mix(spento, colore.rgb, vivo) * p * forza * 1.35;
 }
 """
 	# ambiente: spazio profondo, luce morbida (niente bianchi bruciati)
@@ -366,13 +369,20 @@ func _base(r: int) -> void:
 func aggiorna(razza_vista := -1) -> void:
 	if R == null:
 		return
+	# flussi accesi solo dove arrivano da un'invenzione attiva (pieni se la tecnologia è collegata al presente)
+	var reti := []
+	var coll := []
+	for t in 7:
+		reti.append(R.raggiunti(t, true))
+		coll.append(R.collegata(t, true))
 	for h in T.ESAGONI.size():
 		var st: Dictionary = R.S["tess"][h]
 		var noto := razza_vista >= 0 and R.conosce(razza_vista, h) and not bool(st["su"])
-		var firma := "%s_%s_%s_%s" % [st["su"], st["rot"], st["inv"], noto]
+		var luce := _luce_tessera(h, reti, coll)
+		var firma := "%s_%s_%s_%s_%s" % [st["su"], st["rot"], st["inv"], noto, luce]
 		if firma != stato_disegnato[h]:
 			stato_disegnato[h] = firma
-			_disegna_tessera(h, noto)
+			_disegna_tessera(h, noto, luce)
 	for t in 7:
 		var inv: bool = R.S["inv_orig"][t]
 		sfere_inv[t].get_node("inversione").visible = inv
@@ -384,7 +394,48 @@ func aggiorna(razza_vista := -1) -> void:
 		c.material_override = mat(D.TEC_COLORE[t], 2.2, 0.1, 0.2) if accesi[i] else mat(Color("#2b2f45"), 0.0, 0.3, 0.6)
 	_aggiorna_pedine()
 
-func _disegna_tessera(h: int, noto: bool) -> void:
+## porte di invenzioni e indicatori: "h_lato" -> tecnologie che vi si collegano
+var _porte := {}
+func _porta(h: int, d: int, t: int) -> bool:
+	if _porte.is_empty():
+		_porte["_"] = true
+		for tk in T.PORTE_INVENZIONI:
+			for p in T.PORTE_INVENZIONI[tk]:
+				var k := "%d_%d" % [int(p[0]), int(p[1])]
+				_porte[k] = int(_porte.get(k, 0)) | (1 << int(tk))
+		for ind in T.INDICATORI:
+			for p in ind[2]:
+				var k2 := "%d_%d" % [int(p[0]), int(p[1])]
+				_porte[k2] = int(_porte.get(k2, 0)) | (1 << int(ind[0]))
+	return (int(_porte.get("%d_%d" % [h, d], 0)) & (1 << t)) != 0
+
+## per ogni lato (della tessera, non del tabellone) e tecnologia: 0 spento, 1 vivo, 2 vivo e collegato al presente.
+## Un flusso è vivo se fa parte della rete che parte da un'invenzione attiva e si unisce davvero
+## a qualcosa oltre il lato: un flusso uguale nella tessera vicina (o una tessera coperta che lo presume),
+## un'invenzione o un indicatore di stato.
+func _luce_tessera(h: int, reti: Array, coll: Array) -> Array:
+	var out := []
+	var st: Dictionary = R.S["tess"][h]
+	if not bool(st["su"]):
+		return out
+	var rot := int(st["rot"])
+	for dl in 6:
+		var D_ := posmod(dl + rot, 6)
+		var riga := []
+		for t in 7:
+			var v := 0
+			if reti[t].has(h) and (R.raggio(h, D_) & (1 << t)) != 0:
+				var n: int = T.VICINI[h][D_]
+				var unito := _porta(h, D_, t)
+				if not unito and n >= 0:
+					unito = R._lato_ha(n, (D_ + 3) % 6, t, true)
+				if unito:
+					v = 2 if coll[t] else 1
+			riga.append(v)
+		out.append(riga)
+	return out
+
+func _disegna_tessera(h: int, noto: bool, luce: Array = []) -> void:
 	var n: Node3D = nodi_tess[h]
 	for c in n.get_children():
 		c.queue_free()
@@ -419,7 +470,7 @@ func _disegna_tessera(h: int, noto: bool) -> void:
 	n.add_child(g)
 	for d in 6:
 		var m: int = tt["raggi"][d]
-		_raggio(g, d, m)
+		_raggio(g, d, m, luce[d] if d < luce.size() else [])
 	# bordo nero originale come piccolo segno sul lato
 	var segno := MeshInstance3D.new()
 	var sb := BoxMesh.new()
@@ -484,7 +535,8 @@ func _scritta_figlia(padre: Node3D, testo: String, pos: Vector3, dim: int, col: 
 	padre.add_child(l)
 	return l
 
-func _raggio(g: Node3D, d: int, m: int) -> void:
+const LUCE_FLUSSO := [0.22, 0.55, 1.0]
+func _raggio(g: Node3D, d: int, m: int, luce: Array = []) -> void:
 	if m == 0:
 		return
 	var dir := dir_lato(d)
@@ -499,71 +551,92 @@ func _raggio(g: Node3D, d: int, m: int) -> void:
 	var tt := (m & 8) != 0
 	var strisce := []
 	if tec >= 0:
-		strisce.append([-0.1, D.TEC_COLORE[tec]])
-		strisce.append([0.1, D.TEC_COLORE[tec]])
+		strisce.append([-0.1, D.TEC_COLORE[tec], tec])
+		strisce.append([0.1, D.TEC_COLORE[tec], tec])
 	if tt:
-		strisce.append([0.0, D.TEC_COLORE[3]])
+		strisce.append([0.0, D.TEC_COLORE[3], 3])
 	for s in strisce:
 		var mi := MeshInstance3D.new()
 		var b := BoxMesh.new()
-		b.size = Vector3(0.055, 0.025, lung)
+		b.size = Vector3(0.05, 0.05, lung)
 		mi.mesh = b
 		mi.position = dir * (r0 + lung / 2) + lato * float(s[0]) + Vector3(0, ALTEZZA / 2 + 0.015, 0)
 		mi.rotation.y = atan2(dir.x, dir.z)
-		mi.material_override = mat_flusso(s[1], 1.0)
+		var lv := 2 if luce.is_empty() else int(luce[int(s[2])])
+		# i flussi vivi si sollevano e pulsano, quelli spenti restano bassi e grigi
+		mi.position.y = ALTEZZA / 2 + (0.17 if lv > 0 else 0.05)
+		mi.material_override = mat_flusso(s[1], float(LUCE_FLUSSO[lv]), 1.0 if lv > 0 else 0.0)
 		g.add_child(mi)
 
 # ------------------------------------------------------------------ pedine
 
-func _figura(col: Color, squadra: bool) -> Node3D:
+## standee della razza: sagoma illustrata in piedi su una basetta del colore della razza,
+## ferma sul tavolo (guarda verso il presente, non segue la camera); dietro il retro speculare
+var _tex_standee := {}
+func _tex(percorso: String) -> Texture2D:
+	if not _tex_standee.has(percorso):
+		_tex_standee[percorso] = load(percorso)
+	return _tex_standee[percorso]
+
+func _mat_standee(percorso: String) -> StandardMaterial3D:
+	var k := "st_" + percorso
+	if mat_cache.has(k):
+		return mat_cache[k]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _tex(percorso)
+	m.albedo_color = Color(0.93, 0.93, 0.93)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.5
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_BACK
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat_cache[k] = m
+	return m
+
+func _figura(r: int, squadra: bool) -> Node3D:
 	var n := Node3D.new()
-	n.scale = Vector3(1.45, 1.45, 1.45)
+	var col: Color = D.COLORE[r]
 	var disco := MeshInstance3D.new()
 	var dm := CylinderMesh.new()
-	dm.top_radius = 0.2 if squadra else 0.14
-	dm.bottom_radius = dm.top_radius
-	dm.height = 0.03
+	dm.top_radius = 0.27 if squadra else 0.2
+	dm.bottom_radius = dm.top_radius + 0.02
+	dm.height = 0.04
 	disco.mesh = dm
+	disco.position.y = 0.02
 	disco.material_override = mat(col, 0.8, 0.1, 0.3)
 	disco.name = "disco"
 	n.add_child(disco)
-	var posti := [Vector3(-0.08, 0, 0), Vector3(0.08, 0, 0.02)] if squadra else [Vector3.ZERO]
-	for p in posti:
-		var corpo := MeshInstance3D.new()
-		var cm := CapsuleMesh.new()
-		cm.radius = 0.06
-		cm.height = 0.26
-		corpo.mesh = cm
-		corpo.position = p + Vector3(0, 0.16, 0)
-		corpo.material_override = mat(col, 0.22, 0.3, 0.35)
-		n.add_child(corpo)
-		var testa := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.055
-		sm.height = 0.11
-		testa.mesh = sm
-		testa.position = p + Vector3(0, 0.34, 0)
-		testa.material_override = mat(col.lightened(0.2), 0.3, 0.3, 0.35)
-		n.add_child(testa)
-		if squadra:
-			var arma := MeshInstance3D.new()
-			var am := BoxMesh.new()
-			am.size = Vector3(0.025, 0.025, 0.16)
-			arma.mesh = am
-			arma.position = p + Vector3(0.05, 0.2, -0.07)
-			arma.material_override = mat(Color("#dfe6ff"), 1.0)
-			n.add_child(arma)
+	var nome := "%s_%s" % [D.RAZZE[r], "squadra" if squadra else "agente"]
+	var fronte := _tex("res://assets/img/standee/%s_fronte.webp" % nome)
+	var alt := 0.86 if not squadra else 0.74
+	var larg := alt * float(fronte.get_width()) / float(fronte.get_height())
+	# la sagoma è appoggiata all'indietro come un cartoncino su un leggio: fissa, leggibile dall'alto
+	var sagoma := Node3D.new()
+	sagoma.rotation_degrees.x = -32
+	sagoma.position = Vector3(0, 0.03, 0.12)
+	n.add_child(sagoma)
+	for lato in ["fronte", "retro"]:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(larg, alt)
+		q.mesh = qm
+		q.position = Vector3(0, alt / 2, 0.0 if lato == "fronte" else -0.002)
+		if lato == "retro":
+			q.rotation_degrees.y = 180
+		q.material_override = _mat_standee("res://assets/img/standee/%s_%s.webp" % [nome, lato])
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sagoma.add_child(q)
 	return n
 
 func posto_unita(u: Dictionary, indice: int, totale: int) -> Vector3:
 	var n := int(u["pos"])
 	if n == Regole.PRESENTE:
 		var b := pos_base(int(u["r"]))
-		var col := indice % 6
-		var riga := indice / 6
-		return b + Vector3((col - 2.5) * 0.36, 0.08, -0.4 + riga * 0.42)
+		var col := indice % 4
+		var riga := indice / 4
+		return b + Vector3((col - 1.5) * 0.58, 0.08, -0.55 + riga * 0.42)
 	var c := pos_nodo(n)
-	var raggio := 0.55 if n < Regole.INV else 0.7
+	var raggio := 0.6 if n < Regole.INV else 0.75
 	var ang := TAU * float(indice) / maxf(1.0, totale) + 0.5
 	return c + Vector3(cos(ang) * raggio, 0.09 if n < Regole.INV else -0.2, sin(ang) * raggio)
 
@@ -582,7 +655,7 @@ func _aggiorna_pedine() -> void:
 			var id := int(u["id"])
 			presenti[id] = true
 			if not pedine.has(id):
-				var f := _figura(D.COLORE[int(u["r"])], int(u["t"]) == 1)
+				var f := _figura(int(u["r"]), int(u["t"]) == 1)
 				add_child(f)
 				f.position = posto_unita(u, i, l.size())
 				pedine[id] = f
@@ -591,6 +664,7 @@ func _aggiorna_pedine() -> void:
 			if ped.has_meta("anim") and bool(ped.get_meta("anim")):
 				continue
 			ped.position = dest
+			ped.scale = Vector3.ONE * (1.0 if l.size() <= 5 else (0.8 if l.size() <= 8 else 0.62))
 			var disco: MeshInstance3D = ped.get_node("disco")
 			disco.material_override = mat(Color.WHITE if id == scelta_id else D.COLORE[int(u["r"])], 1.6 if id == scelta_id else 0.8, 0.1, 0.3)
 	for id in pedine.keys():

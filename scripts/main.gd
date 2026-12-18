@@ -1183,7 +1183,9 @@ func _tecnologie(padre: Control, x: float, y: float, w: float) -> void:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_esa(c, 6, 8, 24, D.TEC_COLORE[t] if on else Color("#3a3f5a"), on)
 		_lab(c, 34, 2, bw - 38, D.TEC_BREVE[t], 14, TESTO if on else GRIGIO, font_m)
-		_lab(c, 34, 19, bw - 38, "collegata" if on else "scollegata", 12, VERDE if on else ROSSO)
+		# collegata solo grazie alle tessere coperte (presunte collegate, 9.6)
+		var presunta := on and not R.collegata(t, false)
+		_lab(c, 34, 19, bw - 38, ("presunta" if presunta else "collegata") if on else "scollegata", 12, (Color("#ffd36b") if presunta else VERDE) if on else ROSSO)
 		var tt := t
 		var bt := Button.new()
 		bt.flat = true
@@ -1741,7 +1743,14 @@ func _scheda(w: float, h: float) -> void:
 		_lab(c, 60, 30, cw - 70, "PV %+d" % dp if dp != 0 else "PV =", 17, VERDE if dp > 0 else (ROSSO if dp < 0 else GRIGIO), font_m)
 		_lab(c, 60, 56, cw - 70, "RP %+d" % dr if dr != 0 else "RP =", 17, VERDE if dr > 0 else (ROSSO if dr < 0 else GRIGIO), font_m)
 	y += 104
-	_rtl(p, 30, y, pw - 60, ph - y - 80, "[i]%s[/i]" % storia, 17)
+	if t >= 0 and R != null and not R.S.is_empty():
+		var on := R.collegata(t, true)
+		var vero := R.collegata(t, false)
+		var stato := "[color=#49e39a]collegata al presente[/color]: un percorso di flussi scoperti va dall'invenzione all'indicatore di stato." if vero else ("[color=#ffd36b]collegata per presunzione[/color]: il percorso passa per tessere ancora coperte, che si considerano collegate finché non vengono girate (9.6). Girandole potrebbe scollegarsi." if on else "[color=#ff5c6c]scollegata[/color]: nessun percorso porta dall'invenzione all'indicatore di stato.")
+		storia = "Stato attuale: " + stato + " Sul tabellone i suoi flussi accesi sono quelli raggiunti dall'invenzione; quelli spenti non portano da nessuna parte.\n\n[i]" + storia + "[/i]"
+	else:
+		storia = "[i]%s[/i]" % storia
+	_rtl(p, 30, y, pw - 60, ph - y - 80, storia, 17)
 	_btn(p, (pw - 220) / 2, ph - 66, 220, 50, "Chiudi", func():
 		overlay = ""
 		sporco = true, PANNELLO2, 19)

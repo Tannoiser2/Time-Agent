@@ -210,9 +210,13 @@ func _valore_nodo_base(h: int, crediti: int) -> Array:
 	if R.scoperta(h) or R.conosce(r, h):
 		var m2 := migliore_modifica(h, r, crediti)
 		return [m2[0] * (1.0 if R.scoperta(h) else 0.85), m2[3]]
+	# girare una tessera coperta ha un valore di per sé: apre nuovi flussi e mostra a tutti cosa c'è
+	var esplora := maxf(0.35, 1.1 - float(R.S["turno"]) * 0.03)
+	if R.conosce(r, h):
+		return [0.0, 0]
 	var ignote := _sconosciute(T.ESAGONI[h]["sub"])
 	if ignote.is_empty():
-		return [0.0, 0]
+		return [esplora, 0]
 	var tot := 0.0
 	var costo := 0.0
 	for k in _eventi_ignoti(T.ESAGONI[h]["sub"]):
@@ -220,7 +224,26 @@ func _valore_nodo_base(h: int, crediti: int) -> Array:
 		if v > 0.5:
 			tot += v
 			costo += D.EVENTI[k]["costo"]
-	return [tot / ignote.size() * 0.8, costo / maxf(1.0, ignote.size())]
+	return [tot / ignote.size() * 0.8 + esplora, costo / maxf(1.0, ignote.size())]
+
+## operativi della razza (e dei compagni) già in un nodo
+func _mie_in(n: int, escluso := -1) -> int:
+	var c := 0
+	for u in R.unita_in(n):
+		if R.stessa_squadra(int(u["r"]), r) and int(u["id"]) != escluso:
+			c += 1
+	return c
+
+## quanto vale mandare un operativo in più in un nodo dove ce ne sono già dei nostri:
+## il primo prende tutto, un secondo serve solo se ci sono nemici da cercare e combattere, poi quasi niente
+func _resa(n: int, escluso := -1) -> float:
+	var mie := _mie_in(n, escluso)
+	if mie == 0:
+		return 1.0
+	var serve := 1 + mini(2, _nemici_in(n))
+	if mie < serve:
+		return 0.55
+	return 0.04
 
 ## rischio di trovare operativi ostili nel nodo (numero di nemici presenti)
 func _nemici_in(n: int) -> int:
@@ -299,7 +322,20 @@ func _qg() -> Dictionary:
 		_memo[chiave] = true
 		var vn := valore_nodo(int(u["pos"]), cr)
 		var pos := int(u["pos"])
-		var utile: bool = vn[0] > 0.6 or _difende(pos) or (R.tm_libere(r) > 2 and pos < Regole.INV and R.costo_viaggio(pos, int(u["t"])) >= 20)
+		# quanti dei nostri sono già stati mantenuti lì in questo quartier generale
+		var tenuti := 0
+		for o in R.S["unita"]:
+			if int(o["pos"]) == pos and bool(o["mant"]) and R.stessa_squadra(int(o["r"]), r):
+				tenuti += 1
+		var serve := 1 + mini(2, _nemici_in(pos))
+		var utile := false
+		if _difende(pos) and tenuti < 2:
+			utile = true
+		elif tenuti < serve and vn[0] > 0.6:
+			utile = true
+		elif tenuti == 0 and R.tm_libere(r) > 1 and _vale_muoversi(u, cr):
+			# restare nel passato per esplorare lungo i flussi il turno dopo (muoversi lì è gratis)
+			utile = true
 		if utile and R.tm_libere(r) > 0:
 			return {"a": "mantieni", "u": int(u["id"]), "si": true}
 	# 2. acquisti: almeno un operativo pronto nel presente per ogni macchina libera
@@ -319,6 +355,18 @@ func _qg() -> Dictionary:
 		if h >= 0 and (int(R.S["ric_resto"][r]) > 0 or tm_lib > 1):
 			return {"a": "ricerca", "h": h}
 	return {"a": "fine_qg"}
+
+## da qui, lungo i flussi, c'è qualcosa che valga la pena raggiungere?
+func _vale_muoversi(u: Dictionary, cr: int) -> bool:
+	var pos := int(u["pos"])
+	var vicini := R._vicini_nodo(pos)
+	for v in vicini:
+		var n: int = v[0]
+		if n < Regole.INV and not R.scoperta(n) and _mie_in(n) == 0:
+			return true
+		if float(valore_nodo(n, cr)[0]) * _resa(n) > 1.0:
+			return true
+	return false
 
 func _difende(n: int) -> bool:
 	if n >= Regole.INV or not R.scoperta(n):
@@ -357,10 +405,11 @@ func _movimento() -> Dictionary:
 		var qui := valore_nodo(int(u["pos"]), cr)
 		var dest := R.destinazioni(int(u["id"]))
 		var meglio := -1
-		var mv: float = qui[0] * _ppv() - qui[1] + 2.0
+		var resta := 1.0 if _difende(int(u["pos"])) and _mie_in(int(u["pos"]), int(u["id"])) < 2 else _resa(int(u["pos"]), int(u["id"]))
+		var mv: float = (qui[0] * _ppv() - qui[1]) * resta + 2.0
 		for n in dest:
 			var vn := valore_nodo(int(n), cr)
-			var util: float = vn[0] * _ppv() - vn[1] - _nemici_in(int(n)) * 2.0
+			var util: float = (vn[0] * _ppv() - vn[1]) * _resa(int(n)) - _nemici_in(int(n)) * 2.0
 			if util > mv:
 				mv = util
 				meglio = int(n)
@@ -383,7 +432,7 @@ func _movimento() -> Dictionary:
 					continue
 				var nem := _nemici_in(h)
 				var forza: float = 1.0 if int(u["t"]) == 1 else (0.4 if nem > 0 else 1.0)
-				var util: float = vn[0] * _ppv() * forza - viaggio - vn[1]
+				var util: float = (vn[0] * _ppv() * forza - vn[1]) * _resa(h) - viaggio
 				if viaggio + vn[1] > cr:
 					util -= 6.0
 				if util > mu:

@@ -44,6 +44,14 @@ func _init() -> void:
 			if int(u["pos"]) != -1: nel_passato += 1
 		print("scoperte ", su, "/95  indicatori TT ", R.stato_attuale().get("tt_acc"), "  operativi nel passato ", nel_passato, " su ", R.S["unita"].size(), " crediti ", R.S["cr"])
 		print("azioni: ", conta)
+		var pile := {}
+		for u in R.S["unita"]:
+			if int(u["pos"]) != -1:
+				var kk := "%d_%d" % [int(u["pos"]), int(u["r"])]
+				pile[kk] = int(pile.get(kk, 0)) + 1
+		var pm := 0
+		for kk in pile: pm = maxi(pm, int(pile[kk]))
+		print("pila massima di una razza: ", pm, "  nodi occupati: ", pile.size())
 		var acc := R.indicatori_accesi(true)
 		for i in acc.size():
 			if acc[i]:
