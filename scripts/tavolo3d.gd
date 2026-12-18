@@ -53,7 +53,7 @@ func pos_invenzione(t: int) -> Vector3:
 	for p in ps:
 		s += centro(int(p[0]))
 	s /= ps.size()
-	return s + Vector3(0, 0.35, -2.2)
+	return s + Vector3(0, 0.35, -2.9)
 
 func pos_indicatore(i: int) -> Vector3:
 	var ps: Array = T.INDICATORI[i][2]
@@ -308,7 +308,7 @@ func _invenzione(t: int) -> void:
 	sf.mesh = sm
 	sf.visible = false
 	n.add_child(sf)
-	var mac := _macchina(t, 1.4)
+	var mac := _macchina(t, 2.0, RAGGIO)
 	mac.position.y = -0.35
 	n.add_child(mac)
 	var anello := MeshInstance3D.new()
@@ -334,7 +334,7 @@ func _pilone(i: int) -> void:
 	var n := Node3D.new()
 	n.position = pos_indicatore(i)
 	add_child(n)
-	n.add_child(_macchina(t, 0.62))
+	n.add_child(_macchina(t, 0.95, 0.62))
 	piloni.append(n)
 	_scritta(D.TEC_BREVE[t], n.position + Vector3(0, 0.02, 0.55), 22, D.TEC_COLORE[t])
 	for p in T.INDICATORI[i][2]:
@@ -345,7 +345,7 @@ func _pilone(i: int) -> void:
 ## (anche solo presunta), con alone e rotazione lenta se collegata davvero al presente
 var shader_macchina: Shader
 var _modelli := {}
-func _macchina(t: int, scala: float) -> Node3D:
+func _macchina(t: int, scala: float, raggio_base := 0.52) -> Node3D:
 	if shader_macchina == null:
 		shader_macchina = Shader.new()
 		shader_macchina.code = """
@@ -367,12 +367,11 @@ void fragment() {
 """
 	var n := Node3D.new()
 	n.name = "macchina"
-	n.scale = Vector3.ONE * scala
 	# basetta esagonale con bordo luminoso del colore della tecnologia
 	var base := MeshInstance3D.new()
 	var bm := CylinderMesh.new()
-	bm.top_radius = 0.52
-	bm.bottom_radius = 0.56
+	bm.top_radius = raggio_base
+	bm.bottom_radius = raggio_base + 0.04
 	bm.height = 0.1
 	bm.radial_segments = 6
 	base.mesh = bm
@@ -382,8 +381,8 @@ void fragment() {
 	n.add_child(base)
 	var bordo := MeshInstance3D.new()
 	var bb := CylinderMesh.new()
-	bb.top_radius = 0.57
-	bb.bottom_radius = 0.57
+	bb.top_radius = raggio_base + 0.05
+	bb.bottom_radius = raggio_base + 0.05
 	bb.height = 0.03
 	bb.radial_segments = 6
 	bordo.mesh = bb
@@ -399,6 +398,7 @@ void fragment() {
 		_modelli[t] = load("res://assets/modelli/tec3d_%d.glb" % t)
 	var ps: PackedScene = _modelli[t]
 	var mod: Node3D = ps.instantiate()
+	mod.scale = Vector3.ONE * scala
 	mod.rotation_degrees.y = 90   # il lato «di fronte» dei modelli verso il presente
 	perno.add_child(mod)
 	var sm := ShaderMaterial.new()
@@ -418,7 +418,8 @@ func _stato_macchina(n: Node3D, t: int, stato: int) -> void:
 	n.set_meta("stato", stato)
 	var sm: ShaderMaterial = n.get_meta("mat")
 	sm.set_shader_parameter("grigio", 1.0 if stato == 0 else 0.0)
-	sm.set_shader_parameter("forza_alone", 0.9 if stato == 2 else 0.0)
+	var lum_col: float = D.TEC_COLORE[t].get_luminance()
+	sm.set_shader_parameter("forza_alone", (0.9 - lum_col * 0.6) if stato == 2 else 0.0)
 	var bordo: MeshInstance3D = n.get_node("bordo")
 	bordo.material_override = mat(D.TEC_COLORE[t], 1.8, 0.1, 0.3) if stato == 2 else (mat(D.TEC_COLORE[t].darkened(0.3), 0.4, 0.1, 0.4) if stato == 1 else mat(Color("#3a3f5a"), 0.0, 0.3, 0.6))
 	n.set_meta("gira", stato == 2)
@@ -429,7 +430,7 @@ var _contorni := {}
 var shader_gettone: Shader
 var gettoni := {}   # esagono -> nodo del gettone
 const SPESSORE_GETTONE := 0.07
-const QUOTA_GETTONE := 0.85
+const QUOTA_GETTONE := 1.35
 func _gettone(k: String, h: int) -> Node3D:
 	if _contorni.is_empty():
 		_contorni = JSON.parse_string(FileAccess.get_file_as_string("res://assets/img/eventi3d/contorni.json"))
@@ -518,7 +519,8 @@ void fragment() {
 	l.modulate = Color("#ffe9b0")
 	l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	l.rotation_degrees.x = -32
-	l.position = Vector3(0, QUOTA_GETTONE - 0.1, 0.2)
+	# il nome sta sopra il gettone
+	l.position = Vector3(0, QUOTA_GETTONE + alt + 0.14, 0.05)
 	l.name = "nome"
 	g.add_child(l)
 	g.set_meta("nome", D.EVENTI[k]["nome"])
@@ -953,39 +955,46 @@ func _mat_standee(percorso: String) -> StandardMaterial3D:
 	mat_cache[k] = m
 	return m
 
+var _pedine3d := {}
+var _mat_pedine := {}
+## pedina 3D della razza (agente: una figura, squadra: la coppia) su una basetta del colore della razza;
+## ferma sul tavolo, rivolta verso il presente
 func _figura(r: int, squadra: bool) -> Node3D:
 	var n := Node3D.new()
 	var col: Color = D.COLORE[r]
 	var disco := MeshInstance3D.new()
 	var dm := CylinderMesh.new()
-	dm.top_radius = 0.27 if squadra else 0.2
+	dm.top_radius = 0.3 if squadra else 0.21
 	dm.bottom_radius = dm.top_radius + 0.02
 	dm.height = 0.04
+	dm.radial_segments = 6 if squadra else 24
 	disco.mesh = dm
 	disco.position.y = 0.02
 	disco.material_override = mat(col, 0.8, 0.1, 0.3)
 	disco.name = "disco"
 	n.add_child(disco)
-	var nome := "%s_%s" % [D.RAZZE[r], "squadra" if squadra else "agente"]
-	var fronte := _tex("res://assets/img/standee/%s_fronte.webp" % nome)
-	var alt := 0.86 if not squadra else 0.74
-	var larg := alt * float(fronte.get_width()) / float(fronte.get_height())
-	# la sagoma è appoggiata all'indietro come un cartoncino su un leggio: fissa, leggibile dall'alto
-	var sagoma := Node3D.new()
-	sagoma.rotation_degrees.x = -32
-	sagoma.position = Vector3(0, 0.03, 0.12)
-	n.add_child(sagoma)
-	for lato in ["fronte", "retro"]:
-		var q := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = Vector2(larg, alt)
-		q.mesh = qm
-		q.position = Vector3(0, alt / 2, 0.0 if lato == "fronte" else -0.002)
-		if lato == "retro":
-			q.rotation_degrees.y = 180
-		q.material_override = _mat_standee("res://assets/img/standee/%s_%s.webp" % [nome, lato])
-		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		sagoma.add_child(q)
+	var chiave := "%s_%s" % [D.RAZZE[r], "squadra" if squadra else "agente"]
+	if not _pedine3d.has(chiave):
+		_pedine3d[chiave] = load("res://assets/modelli/pedine/%s.glb" % chiave)
+	if not _mat_pedine.has(r):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://assets/modelli/pedine/%s.webp" % D.RAZZE[r])
+		m.roughness = 0.75
+		m.metallic = 0.1
+		# un po' di luce propria: la luce principale le illumina da dietro
+		m.emission_enabled = true
+		m.emission_texture = m.albedo_texture
+		m.emission = Color(1, 1, 1)
+		m.emission_energy_multiplier = 0.2
+		_mat_pedine[r] = m
+	var mod: Node3D = (_pedine3d[chiave] as PackedScene).instantiate()
+	mod.rotation_degrees.y = -90   # di fronte al presente
+	mod.scale = Vector3.ONE * (0.6 if squadra else 0.66)
+	mod.position.y = 0.04
+	n.add_child(mod)
+	for mi in mod.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_override = _mat_pedine[r]
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return n
 
 func posto_unita(u: Dictionary, indice: int, totale: int) -> Vector3:
@@ -1112,15 +1121,29 @@ func evidenzia(nodi: Dictionary) -> void:
 
 # ------------------------------------------------------------------ camera e tocco
 
+var modo_2d := false
 func aggiorna_camera() -> void:
-	pitch = clampf(pitch, deg_to_rad(18), deg_to_rad(88))
 	dist = clampf(dist, 6.0, 48.0)
+	if modo_2d:
+		# vista 2D: dall'alto, senza prospettiva; il passato in alto, il presente in basso
+		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		camera.size = dist * 0.92
+		camera.position = bersaglio + Vector3(0, 60, 0)
+		camera.look_at(bersaglio, Vector3(-sin(yaw), 0, -cos(yaw)))
+		return
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	pitch = clampf(pitch, deg_to_rad(18), deg_to_rad(88))
 	var o := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	camera.position = bersaglio + o
 	camera.look_at(bersaglio, Vector3.UP)
 
 func vista(tipo: String) -> void:
+	modo_2d = tipo == "2d"
 	match tipo:
+		"2d":
+			yaw = 0.0
+			dist = 33.0
+			bersaglio = Vector3(0, 0, 2.4)
 		"alto":
 			yaw = 0.0
 			pitch = deg_to_rad(88)

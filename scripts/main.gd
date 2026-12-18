@@ -1133,12 +1133,9 @@ func _partita(w: float, h: float) -> void:
 	if not verticale:
 		_lab(top, 260, 15, w - 260 - 470, fase_testo, 19, ORO, font_m)
 	var bx := w - 456.0
-	for b in [["Vista", func():
-			var cicli := ["normale", "alto", "presente"]
-			var k: String = str(tavolo.get_meta("vista", "normale"))
-			var nuovo: String = cicli[(cicli.find(k) + 1) % 3]
-			tavolo.set_meta("vista", nuovo)
-			tavolo.vista(nuovo)], ["Regole", func():
+	for b in [["Vista 3D" if tavolo.modo_2d else "Vista 2D", func():
+			tavolo.vista("normale" if tavolo.modo_2d else "2d")
+			sporco = true], ["Regole", func():
 			overlay = "regole"
 			sporco = true], ["Consiglio", _consiglio], ["Menu", func():
 			overlay = "menu"
@@ -1934,6 +1931,9 @@ func _prova(tipo: String) -> void:
 			overlay = "scheda"
 			overlay_dati = {"ev": str(par.get("ev", "plague"))} if not par.has("tec") else {"tec": int(par["tec"])}
 	sporco = true
+	if par.has("vista"):
+		tavolo.vista(str(par["vista"]))
+		sporco = true
 	if par.has("cam"):
 		var c := str(par["cam"]).split(",")
 		tavolo.bersaglio = Vector3(float(c[0]), 0, float(c[1]))
