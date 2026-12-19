@@ -2437,6 +2437,8 @@ func _overlay(w: float, h: float) -> void:
 				sporco = true, BTN_AZIONE, 18)
 		"fine":
 			_fine(w, h)
+		"cronaca":
+			_cronaca(w, h)
 		"scheda":
 			_scheda(w, h)
 
@@ -2513,6 +2515,49 @@ func _passa(w: float, h: float) -> void:
 		tavolo.aggiorna(vista)
 		sporco = true, BTN_AZIONE, 20)
 
+## «La storia riscritta»: il racconto di fine partita, a pagine senza barre di scorrimento
+var pagina_cronaca := 0
+func _cronaca(w: float, h: float) -> void:
+	var p := _finestra(w, h, 1000, 780, "LA STORIA RISCRITTA" if w >= 700 else "LA NUOVA STORIA")
+	var pw := p.size.x
+	var ph := p.size.y
+	var st := pw < 700
+	var mx := 16.0 if st else 36.0
+	var dim := 15 if st else 18
+	var larg := pw - 2 * mx
+	var alto := ph - 70 - 80
+	# pagine: si riempiono con i paragrafi stimando le righe che occupano
+	var f: Font = font_b
+	var pagine := [[]]
+	var usato := 0.0
+	for par in Cronaca.paragrafi(R):
+		var pulito: String = str(par)
+		for tag in ["[b]", "[/b]", "[color=#ffd36b]", "[/color]"]:
+			pulito = pulito.replace(tag, "")
+		var righe := 0
+		for riga in pulito.split("\n"):
+			righe += maxi(1, ceili(f.get_string_size(riga, HORIZONTAL_ALIGNMENT_LEFT, -1, dim).x / (larg - 10)))
+		var alt := righe * dim * 1.42 + dim * 0.9
+		if usato + alt > alto and not pagine[pagine.size() - 1].is_empty():
+			pagine.append([])
+			usato = 0.0
+		pagine[pagine.size() - 1].append(par)
+		usato += alt
+	pagina_cronaca = clampi(pagina_cronaca, 0, pagine.size() - 1)
+	_rtl(p, mx, 66, larg, alto, "\n\n".join(pagine[pagina_cronaca]), dim)
+	var by := ph - 70
+	var bw := minf(200.0, (pw - 2 * mx - 24) / 3)
+	_btn(p, mx, by, bw, 50, "Indietro", func():
+		pagina_cronaca -= 1
+		sporco = true, PANNELLO2, 17, pagina_cronaca > 0)
+	_lab(p, mx + bw + 6, by + 12, pw - 2 * mx - 3 * bw - 12, "pagina %d di %d" % [pagina_cronaca + 1, pagine.size()], 16, GRIGIO, font_b, HORIZONTAL_ALIGNMENT_CENTER)
+	_btn(p, pw - mx - 2 * bw - 12, by, bw, 50, "Avanti", func():
+		pagina_cronaca += 1
+		sporco = true, PANNELLO2, 17, pagina_cronaca < pagine.size() - 1)
+	_btn(p, pw - mx - bw, by, bw, 50, "Chiudi", func():
+		overlay = "fine" if bool(R.S["fine"]) else ""
+		sporco = true, BTN_FINE, 17)
+
 func _fine(w: float, h: float) -> void:
 	var p := _finestra(w, h, 900, 640 if w >= 700 else h - 20, "LA STORIA SI È FERMATA" if w >= 700 else "FINE")
 	var pw := p.size.x
@@ -2525,7 +2570,7 @@ func _fine(w: float, h: float) -> void:
 	cl.sort()
 	cl.reverse()
 	var y := 140.0 if not st else 190.0
-	var rh := minf(74.0, (ph - y - (90 if not st else 220)) / maxf(1, cl.size()))
+	var rh := minf(74.0, (ph - y - (90 if not st else 280)) / maxf(1, cl.size()))
 	for c in cl:
 		var g: int = c[1]
 		var vince: bool = R.S["vinc"].has(g)
@@ -2537,10 +2582,14 @@ func _fine(w: float, h: float) -> void:
 		_lab(p, x + 10, y + (rh - 36) / 2, pw - x - 140, R.nome_giocatore(g) + ("   VINCE" if vince else ""), 21 if not st else 16, D.COLORE[int(gi["razze"][0])].lightened(0.2), font_m)
 		_lab(p, pw - 200, y + (rh - 40) / 2, 160 if not st else 184, "%d PV" % c[0], 26 if not st else 20, ORO if vince else TESTO, font_t, HORIZONTAL_ALIGNMENT_RIGHT)
 		y += rh
-	var bw := 260.0 if not st else pw - 32
-	var bxs := [40.0, 320.0, 600.0] if not st else [16.0, 16.0, 16.0]
-	var bys := [570.0, 570.0, 570.0] if not st else [ph - 196, ph - 136, ph - 76]
-	_btn(p, bxs[0], bys[0], bw, 52, "Replay della partita", _avvia_replay, BTN_AZIONE, 18)
+	var bw := (pw - 80 - 3 * 14) / 4.0 if not st else pw - 32
+	var bxs := [40.0, 40.0 + (bw + 14), 40.0 + 2 * (bw + 14), 40.0 + 3 * (bw + 14)] if not st else [16.0, 16.0, 16.0, 16.0]
+	var bys := [570.0, 570.0, 570.0, 570.0] if not st else [ph - 256, ph - 196, ph - 136, ph - 76]
+	_btn(p, bxs[3], bys[3], bw, 52, "La storia riscritta", func():
+		overlay = "cronaca"
+		pagina_cronaca = 0
+		sporco = true, BTN_AZIONE, 17)
+	_btn(p, bxs[0], bys[0], bw, 52, "Replay della partita", _avvia_replay, BTN_AZIONE, 17)
 	_btn(p, bxs[1], bys[1], bw, 52, "Guarda il tavolo", func():
 		overlay = ""
 		sporco = true, PANNELLO2, 18)

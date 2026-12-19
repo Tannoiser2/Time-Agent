@@ -92,6 +92,10 @@ for k, ev in T["eventi"].items():
     assert m, k
     testi = testi.replace(m.group(0), '\n\t"%s": %s,\n' % (k, gd(ev["testo"])), 1)
 testi = sostituisci_const(testi, "TEC_TESTO", "[\n\t" + ",\n\t".join(gd(t["testo"]) for t in T["tecnologie"]) + ",\n]")
+if all("annullato" in ev for ev in T["eventi"].values()):
+    testi = sostituisci_const(testi, "CRONACA_ANNULLATO", "[\n\t" + ",\n\t".join("[%s, %s]" % (gd(k), gd(ev["annullato"])) for k, ev in T["eventi"].items()) + ",\n]")
+if all("persa" in t for t in T["tecnologie"]):
+    testi = sostituisci_const(testi, "CRONACA_TEC", "[\n\t" + ",\n\t".join(gd(t["persa"]) for t in T["tecnologie"]) + ",\n]")
 m = re.search(r'(\["9\. [^"]*", """)(.*?)(""")', testi, re.S)
 assert m
 testi = testi[:m.start(2)] + T["capitolo_razze"] + testi[m.end(2):]

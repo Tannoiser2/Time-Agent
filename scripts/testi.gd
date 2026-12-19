@@ -290,3 +290,40 @@ const TUTORIAL_SPUNTI := {
 	"opposizione": "Un'altra razza è arrivata dove sei tu: ora dichiari se ti [b]opponi[/b]. Se ti opponi non potrà invertire l'evento né ruotare la tessera finché non avrà eliminato i tuoi operativi; ma lei può cercarti e attaccarti. Opporsi conviene quando la sua modifica ti farebbe male.",
 	"girate_tutte": "Il Viaggio nel Tempo sembrava scollegato: si girano tutte le tessere ancora coperte. Se resta scollegato anche così, la partita finisce subito.",
 }
+
+## Storia riscritta (fine partita): che cosa succede se un evento viene annullato
+const CRONACA_ANNULLATO := [
+	["black_hole", "i Fiolli non hanno mai imparato a nutrirsi dei buchi neri e i ritiri dei Veneb sono rimasti in pace."],
+	["bur_civil", "i Buralti non si sono mai divisi in una guerra civile: la loro corsa al potere non ha avuto battute d'arresto."],
+	["bur_exp", "l'espansione dei Buralti non è mai avvenuta: il loro impero è rimasto piccolo e gli Umani hanno trovato spazio."],
+	["cloning", "senza la Clonazione i Roo non hanno avuto il modo di sopravvivere alla loro decadenza."],
+	["destroyed", "i mondi degli Zytal non sono mai stati distrutti, e i Fiolli sono rimasti a digiuno."],
+	["ethercom", "EtherCom non è mai nata: senza comunicazioni istantanee l'impero dei Buralti è più fragile e i Fiolli ne approfittano."],
+	["fiolli_all", "l'Alleanza Fiolli non è mai stata firmata: i Fiolli sono liberi, e i Roo e gli Zytal respirano."],
+	["free_traders", "i Liberi Mercanti non sono mai comparsi: gli Zytal sono rimasti i mercanti della galassia."],
+	["plague", "la Grande Piaga non c'è mai stata: i Roo e i loro servitori non sono mai caduti."],
+	["hb_war", "la guerra fra Umani e Buralti non è mai scoppiata: gli Umani hanno potuto espandersi."],
+	["human_limits", "nessuno ha mai imposto limiti agli Umani: i nuovi arrivati sono cresciuti liberamente."],
+	["kyril_amb", "l'Imboscata Kyril non è mai avvenuta: le razze anziane non sono state colte di sorpresa e gli Umani hanno perso la loro occasione."],
+	["kyril_def", "i Kyril non sono mai stati sconfitti dai Buralti, che hanno perso il merito di aver salvato la galassia."],
+	["robots", "i Robot Autoreplicanti non sono mai esistiti: i Fiolli hanno perso i loro servitori e l'Arte Genetica dei Roo è tornata preziosa."],
+	["rb_war1", "la prima guerra fra Roo e Buralti non è mai avvenuta: i Roo hanno conservato il loro potere."],
+	["rb_war2", "la seconda guerra fra Roo e Buralti non c'è stata: i vecchi padroni hanno resistito."],
+	["sentient", "le IA Senzienti non sono mai nate: i Veneb hanno perso i loro compagni di meditazione."],
+	["servants", "la Rivolta dei Servitori non è mai scoppiata: i Roo sono rimasti padroni e i Buralti servitori."],
+	["talki", "la supernova di Talki non è mai esplosa: i mondi dei Buralti sono salvi."],
+	["veneb_phil", "la Filosofia Veneb non è mai nata: i Veneb sono rimasti una razza come le altre, ricca e attiva."],
+	["zb_war1", "la prima guerra fra Zytal e Buralti non è mai avvenuta: gli Zytal hanno conservato i loro mondi."],
+	["zb_war2", "la seconda guerra fra Zytal e Buralti non c'è stata: gli Zytal sono rimasti una potenza."],
+	["zb_war3", "la terza guerra fra Zytal e Buralti non è mai scoppiata: gli Zytal non sono stati ridotti alla fame."],
+]
+## Storia riscritta: che cosa succede se una tecnologia non arriva più al presente
+const CRONACA_TEC := [
+	"l'Antigravità non arriva più al presente: i ritiri dei Veneb e le stelle dei Fiolli ne soffrono.",
+	"l'Arte Genetica si è persa lungo il tempo: i Roo non hanno più la loro arte.",
+	"la Fusione Fredda non arriva più al presente: l'energia a buon mercato è finita.",
+	"il Viaggio nel Tempo si è scollegato: nessuno può più cambiare il passato.",
+	"l'Iperguida non arriva più al presente: l'impero dei Buralti ha perso le sue rotte.",
+	"i Campi di Forza non arrivano più al presente: i Fiolli hanno perso il loro strumento.",
+	"il Ringiovanimento si è perso: i grandi filosofi Veneb invecchiano.",
+]
