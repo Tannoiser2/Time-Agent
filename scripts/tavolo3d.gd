@@ -1213,7 +1213,8 @@ func _figura(r: int, squadra: bool) -> Node3D:
 	# vista 2D: la pedina di cartone stesa sulla basetta
 	var pz := MeshInstance3D.new()
 	var pq := QuadMesh.new()
-	pq.size = Vector2.ONE * (0.62 if squadra else 0.54)
+	# pedine quadrate dei temi (con i valori stampati): un po' più grandi per leggerle
+	pq.size = Vector2.ONE * ((0.86 if squadra else 0.8) if Tema.STANDEE else (0.62 if squadra else 0.54))
 	pz.mesh = pq
 	pz.rotation_degrees.x = -90
 	pz.position.y = 0.5
@@ -1233,9 +1234,9 @@ func _figura(r: int, squadra: bool) -> Node3D:
 func _standee(n: Node3D, chiave: String, squadra: bool) -> void:
 	var tex: Texture2D = load("res://assets/img/standee/%s.webp" % chiave)
 	var asp := float(tex.get_width()) / float(tex.get_height())
-	var alt := 0.82
+	var alt := 1.15
 	var larg := alt * asp
-	var max_l := 1.0 if squadra else 0.7
+	var max_l := 1.35 if squadra else 0.95
 	if larg > max_l:
 		larg = max_l
 		alt = larg / asp
