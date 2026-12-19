@@ -1206,6 +1206,67 @@ func _figura(r: int, squadra: bool) -> Node3D:
 	disco.name = "disco"
 	n.add_child(disco)
 	var chiave := "%s_%s" % [D.RAZZE[r], "squadra" if squadra else "agente"]
+	if Tema.STANDEE:
+		_standee(n, chiave, squadra)
+	else:
+		_modello_pedina(n, r, chiave)
+	# vista 2D: la pedina di cartone stesa sulla basetta
+	var pz := MeshInstance3D.new()
+	var pq := QuadMesh.new()
+	pq.size = Vector2.ONE * (0.62 if squadra else 0.54)
+	pz.mesh = pq
+	pz.rotation_degrees.x = -90
+	pz.position.y = 0.5
+	if not _mat_pedine.has("2d_" + chiave):
+		var m2 := StandardMaterial3D.new()
+		m2.albedo_texture = load("res://assets/img/pedina/%s.webp" % chiave)
+		m2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mat_pedine["2d_" + chiave] = m2
+	pz.material_override = _mat_pedine["2d_" + chiave]
+	n.add_child(pz)
+	_solo(pz, true)
+	return n
+
+## standee: la sagoma ritagliata in piedi, ferma e rivolta verso il presente (non segue la camera),
+## infilata in una basetta; si vede da entrambi i lati
+func _standee(n: Node3D, chiave: String, squadra: bool) -> void:
+	var tex: Texture2D = load("res://assets/img/standee/%s.webp" % chiave)
+	var asp := float(tex.get_width()) / float(tex.get_height())
+	var alt := 0.82
+	var larg := alt * asp
+	var max_l := 1.0 if squadra else 0.7
+	if larg > max_l:
+		larg = max_l
+		alt = larg / asp
+	var root := Node3D.new()
+	n.add_child(root)
+	if not _mat_pedine.has("st_" + chiave):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = tex
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.4
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mat_pedine["st_" + chiave] = m
+	var q := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(larg, alt)
+	q.mesh = qm
+	q.position.y = 0.06 + alt / 2
+	q.material_override = _mat_pedine["st_" + chiave]
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(q)
+	var piede := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(larg * 0.75, 0.05, 0.16)
+	piede.mesh = bm
+	piede.position.y = 0.065
+	piede.material_override = mat(Color(0.08, 0.08, 0.1), 0.3, 0.2, 0.0)
+	root.add_child(piede)
+	_solo(root, false)
+
+func _modello_pedina(n: Node3D, r: int, chiave: String) -> void:
 	if not _pedine3d.has(chiave):
 		_pedine3d[chiave] = load("res://assets/modelli/pedine/%s.glb" % chiave)
 	if not _mat_pedine.has(r):
@@ -1224,23 +1285,6 @@ func _figura(r: int, squadra: bool) -> Node3D:
 		(mi as MeshInstance3D).material_override = _mat_pedine[r]
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_solo(mod, false)
-	# vista 2D: la pedina di cartone stesa sulla basetta
-	var pz := MeshInstance3D.new()
-	var pq := QuadMesh.new()
-	pq.size = Vector2.ONE * (0.62 if squadra else 0.54)
-	pz.mesh = pq
-	pz.rotation_degrees.x = -90
-	pz.position.y = 0.5
-	if not _mat_pedine.has("2d_" + chiave):
-		var m2 := StandardMaterial3D.new()
-		m2.albedo_texture = load("res://assets/img/pedina/%s.webp" % chiave)
-		m2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		m2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_mat_pedine["2d_" + chiave] = m2
-	pz.material_override = _mat_pedine["2d_" + chiave]
-	n.add_child(pz)
-	_solo(pz, true)
-	return n
 
 func posto_unita(u: Dictionary, indice: int, totale: int) -> Vector3:
 	var n := int(u["pos"])

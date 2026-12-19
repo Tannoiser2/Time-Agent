@@ -31,3 +31,6 @@ static func variante(S: Dictionary) -> Dictionary:
 	return VARIANTI[clampi(int(S.get("var", 0)), 0, VARIANTI.size() - 1)]
 ## Invenzioni in 3D come medaglioni esagonali con l'illustrazione (al posto dei modelli 3D)
 const MEDAGLIONI_TEC := false
+## Pedine 3D come standee (sagome di cartone in piedi su una basetta) al posto dei modelli 3D;
+## le immagini sono in assets/img/standee/<razza>_<agente|squadra>.webp
+const STANDEE := false

@@ -162,6 +162,8 @@ tg = leggi("scripts/tema.gd")
 for chiave, const in (("varianti", "VARIANTI"), ("luoghi", "LUOGHI"), ("nomi_pedine", "NOMI")):
     if T.get(chiave):
         tg = tg.replace("const %s := []" % const, "const %s := %s" % (const, json.dumps(T[chiave], ensure_ascii=False)))
+if T.get("standee"):
+    tg = tg.replace("const STANDEE := false", "const STANDEE := true")
 if T.get("medaglioni_tec"):
     tg = tg.replace("const MEDAGLIONI_TEC := false", "const MEDAGLIONI_TEC := true")
 scrivi("scripts/tema.gd", tg)
