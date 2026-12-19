@@ -114,7 +114,10 @@ func mat(col: Color, emissione := 0.0, metallo := 0.2, rugosita := 0.5, alfa := 
 	mat_cache[k] = m
 	return m
 
+var flussi_fermi := false   # pulsante «Flussi fermi»: i flussi collegati restano accesi ma non pulsano
 func mat_flusso(col: Color, forza := 1.0, vivo := 1.0, anima := 1.0, verso := 1.0) -> ShaderMaterial:
+	if flussi_fermi:
+		anima = 0.0
 	var k := "fl_%s_%s_%s_%s_%s" % [col.to_html(), forza, vivo, anima, verso]
 	if mat_cache.has(k):
 		return mat_cache[k]
@@ -828,12 +831,12 @@ func aggiorna(razza_vista := -1) -> void:
 			_percorsi(t, reti[t])
 	for tb in _tubi:
 		var vivo := _effettivi.has("%d_%d_%d" % [tb[1], tb[2], tb[3]])
-		tb[0].material_override = mat_flusso(tb[4], 1.15 if vivo else 0.22, 1.0 if vivo else 0.0, 1.0 if vivo else 0.0, float(tb[5]))
+		tb[0].material_override = mat_flusso(tb[4], 1.15 if vivo else 0.2, 1.0, 1.0 if vivo else 0.0, float(tb[5]))
 	for h in T.ESAGONI.size():
 		var st: Dictionary = R.S["tess"][h]
 		var noto := razza_vista >= 0 and R.conosce(razza_vista, h) and not bool(st["su"])
 		var luce := _luce_tessera(h, reti, coll)
-		var firma := "%s_%s_%s_%s_%s" % [st["su"], st["rot"], st["inv"], noto, luce]
+		var firma := "%s_%s_%s_%s_%s_%s" % [st["su"], st["rot"], st["inv"], noto, luce, flussi_fermi]
 		if firma != stato_disegnato[h]:
 			stato_disegnato[h] = firma
 			_disegna_tessera(h, noto, luce)
@@ -1121,7 +1124,9 @@ func _scritta_figlia(padre: Node3D, testo: String, pos: Vector3, dim: int, col: 
 	padre.add_child(l)
 	return l
 
-const LUCE_FLUSSO := [0.22, 0.5, 1.15]
+## luce dei flussi: 0 non collegati (bassi, appena colorati), 1 rami morti (sollevati, colore al 30%),
+## 2 percorso collegato al presente (sollevato, pieno e pulsante)
+const LUCE_FLUSSO := [0.2, 0.35, 1.15]
 func _raggio(g: Node3D, d: int, m: int, luce: Array = []) -> void:
 	if m == 0:
 		return
@@ -1154,7 +1159,7 @@ func _raggio(g: Node3D, d: int, m: int, luce: Array = []) -> void:
 		# sul percorso collegato i flussi si sollevano e pulsano dal passato al presente;
 		# uniti a un'invenzione ma senza arrivare al presente restano fermi; gli altri bassi e grigi
 		mi.position.y = ALTEZZA / 2 + (0.17 if lv > 0 else 0.05)
-		mi.material_override = mat_flusso(s[1], float(LUCE_FLUSSO[lv]), 1.0 if lv > 0 else 0.0, 1.0 if lv == 2 else 0.0, verso)
+		mi.material_override = mat_flusso(s[1], float(LUCE_FLUSSO[lv]), 1.0, 1.0 if lv == 2 else 0.0, verso)
 		g.add_child(mi)
 
 # ------------------------------------------------------------------ pedine

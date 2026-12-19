@@ -1189,6 +1189,44 @@ void fragment() {
 ## esagono disegnato (per i pulsanti delle tecnologie e le decorazioni), niente simboli dei font
 ## istogramma dei punti vittoria: una colonna sottile per razza, un segmento per punto,
 ## che sale e scende animata; in anteprima mostra in verde i punti che si guadagnerebbero e in rosso quelli persi
+## anteprima di una tessera: esagono con le strisce colorate dei flussi su ogni lato, come sul tavolo
+class _Anteprima extends Control:
+	var raggi := []
+	var dirs := []
+	var colori := []
+	var invertito := false
+	func _draw() -> void:
+		var c := size / 2
+		var r := minf(size.x, size.y) / 2 - 2
+		var vert := PackedVector2Array()
+		for i in 6:
+			var a: Vector2 = dirs[i]
+			var b: Vector2 = dirs[(i + 1) % 6]
+			vert.append(c + (a + b).normalized() * r)
+		draw_colored_polygon(vert, Color(0.09, 0.1, 0.25))
+		var chiuso := vert.duplicate()
+		chiuso.append(vert[0])
+		draw_polyline(chiuso, Color("#ff4d6d") if invertito else Color("#5a6cff"), 2.0, true)
+		var ap := r * 0.866
+		for d in 6:
+			var m: int = raggi[d]
+			var dir: Vector2 = dirs[d]
+			var lat := Vector2(-dir.y, dir.x)
+			var tec := -1
+			for t in 7:
+				if t != 3 and (m & (1 << t)) != 0:
+					tec = t
+			var strisce := []
+			if tec >= 0:
+				strisce.append([-0.13, colori[tec]])
+				strisce.append([0.13, colori[tec]])
+			if (m & 8) != 0:
+				strisce.append([0.0, colori[3]])
+			for s in strisce:
+				var o: Vector2 = lat * float(s[1] if false else s[0]) * r
+				draw_line(c + dir * r * 0.22 + o, c + dir * ap + o, s[1], maxf(2.0, r * 0.07), true)
+		draw_circle(c, r * 0.2, Color(0.2, 0.22, 0.45))
+
 class _Istogramma extends Control:
 	var razze := []          # [[razza, colore, sigla, pv bersaglio, delta anteprima]]
 	var vis: Dictionary      # razza -> pv mostrati (condiviso con main, così l'animazione continua fra un ridisegno e l'altro)
@@ -1569,10 +1607,13 @@ func _partita(w: float, h: float) -> void:
 	_lab(top, 14, 12, 260, "TIME AGENT", _dim_adatta("TIME AGENT", font_t, 26, 250), CIANO2, font_t)
 	var fase_testo := _testo_fase()
 	if not verticale:
-		_lab(top, 260, 15, w - 260 - 582, fase_testo, 19, ORO, font_m)
-	var bx := w - 568.0
+		_lab(top, 260, 15, w - 260 - 694, fase_testo, _dim_adatta(fase_testo, font_m, 19, w - 260 - 694) if w < 1500 else 19, ORO, font_m)
+	var bx := w - 680.0
 	for b in [["Eventi fermi" if not tavolo.gettoni_fermi else "Eventi in moto", func():
 			tavolo.gettoni_fermi = not tavolo.gettoni_fermi
+			sporco = true], ["Flussi fermi" if not tavolo.flussi_fermi else "Flussi in moto", func():
+			tavolo.flussi_fermi = not tavolo.flussi_fermi
+			tavolo.aggiorna(vista)
 			sporco = true], ["Vista 3D" if tavolo.modo_2d else "Vista 2D", func():
 			tavolo.vista("normale" if tavolo.modo_2d else "2d")
 			sporco = true], ["Regole", func():
@@ -1710,6 +1751,9 @@ func _partita_telefono(w: float, h: float) -> void:
 					tavolo.vista("normale" if tavolo.modo_2d else "2d")
 					sporco = true], ["Eventi in moto" if tavolo.gettoni_fermi else "Eventi fermi", func():
 					tavolo.gettoni_fermi = not tavolo.gettoni_fermi
+					sporco = true], ["Flussi in moto" if tavolo.flussi_fermi else "Flussi fermi", func():
+					tavolo.flussi_fermi = not tavolo.flussi_fermi
+					tavolo.aggiorna(vista)
 					sporco = true], ["Consiglio", _consiglio], ["Regolamento", func():
 					overlay = "regole"
 					sporco = true]]:
@@ -2346,7 +2390,23 @@ func _info_nodo(p: Control, x: float, y: float, w: float, h: float) -> void:
 		ops.append("%s %s%s" % [D.NOME_RAZZA[int(u["r"])], _min_op(u), " (scoperto)" if bool(u["scop"]) else ""])
 	if not ops.is_empty():
 		testo += "\nOperativi: " + ", ".join(ops) + "."
-	_rtl(box, 10, 6, w - 20, box.size.y - 10, testo, 14)
+	var tx := 10.0
+	if n >= 0 and n < Regole.INV and (R.scoperta(n) or (vista >= 0 and R.conosce(vista, n))) and box.size.y >= 100:
+		# anteprima della tessera vista dall'alto, ruotata come sul tavolo, con i colori dei flussi
+		var lato := minf(96.0, box.size.y - 12)
+		var ap := _Anteprima.new()
+		ap.position = Vector2(6, 6)
+		ap.size = Vector2(lato, lato)
+		for d in 6:
+			ap.raggi.append(R.raggio(n, d))
+			var v := Tavolo3D.dir_lato(d)
+			ap.dirs.append(Vector2(v.x, v.z))
+		ap.colori = D.TEC_COLORE
+		ap.invertito = bool(R.S["tess"][n]["inv"])
+		ap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(ap)
+		tx = lato + 14
+	_rtl(box, tx, 6, w - tx - 10, box.size.y - 10, testo, 14)
 	var scheda := {}
 	if n >= Regole.INV:
 		scheda = {"tec": n - Regole.INV}
@@ -2822,6 +2882,15 @@ func _prova(tipo: String) -> void:
 		sporco = true
 	if par.has("ov"):
 		overlay = str(par["ov"])
+	if par.has("sel") and R != null:
+		# prova: seleziona una tessera (sel=auto: la prima scoperta con dei flussi)
+		if str(par["sel"]) == "auto":
+			for h in T.ESAGONI.size():
+				if R.scoperta(h) and R.raggio(h, 0) + R.raggio(h, 1) + R.raggio(h, 2) > 0:
+					sel_nodo = h
+					break
+		else:
+			sel_nodo = int(par["sel"])
 		sporco = true
 	if par.has("foto"):
 		for i in int(par.get("attesa", "40")):
